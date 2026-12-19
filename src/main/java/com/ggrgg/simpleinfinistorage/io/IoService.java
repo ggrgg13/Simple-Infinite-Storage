@@ -197,6 +197,8 @@ public final class IoService implements StorageService.ServerTicker {
         boolean settingsLoaded;
         boolean loadInFlight;
         int loadCooldown;
+        boolean loadFailureLogged;
+        boolean invalidSettingsLogged;
         long allowanceTick = Long.MIN_VALUE;
         long inputRemaining;
         long outputRemaining;
@@ -260,15 +262,23 @@ public final class IoService implements StorageService.ServerTicker {
                 }
                 if (error != null) {
                     loadCooldown = 20;
-                    LOGGER.warn("could not load I/O port {} settings: {}", portId, error.toString());
+                    if (!loadFailureLogged) {
+                        loadFailureLogged = true;
+                        LOGGER.warn("could not load I/O port {} settings; retrying quietly: {}", portId, error.toString());
+                    } else {
+                        LOGGER.debug("I/O port {} settings load retry failed: {}", portId, error.toString());
+                    }
                     return;
                 }
                 if (loaded.isPresent()) {
                     try {
                         settings = IoPortSettings.fromJson(loaded.get());
                     } catch (RuntimeException e) {
-                        LOGGER.error("I/O port {} settings are invalid; port is inert until corrected: {}", portId,
-                                e.getMessage());
+                        if (!invalidSettingsLogged) {
+                            invalidSettingsLogged = true;
+                            LOGGER.error("I/O port {} settings are invalid; port is inert until corrected: {}", portId,
+                                    e.getMessage());
+                        }
                         loadCooldown = 100;
                         return;
                     }
@@ -280,6 +290,8 @@ public final class IoService implements StorageService.ServerTicker {
                     }
                 }
                 settingsLoaded = true;
+                loadFailureLogged = false;
+                invalidSettingsLogged = false;
                 List<Runnable> waiters = new ArrayList<>(loadWaiters);
                 loadWaiters.clear();
                 for (Runnable waiter : waiters) {
