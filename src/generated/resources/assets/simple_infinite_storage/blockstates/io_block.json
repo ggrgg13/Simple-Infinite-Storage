@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "simple_infinite_storage:block/io_block"
+    }
+  }
+}

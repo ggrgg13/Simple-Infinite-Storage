@@ -1,0 +1,4 @@
+{
+  "type": "minecraft:block",
+  "random_sequence": "simple_infinite_storage:blocks/storage_block"
+}
