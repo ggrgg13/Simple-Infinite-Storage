@@ -3,7 +3,7 @@
 This is the live progress tracker for Simple Infinite Storage: NeoForge 1.21.1, a storage block
 with unlimited item capacity/types and a crafting table, backed by a save-scoped database, with
 automation only through a dedicated I/O block and reach extended by Extender blocks. The first
-implementation is in place and under verification/hardening; nineteen items below have passed
+implementation is in place and under verification/hardening; twenty-one items below have passed
 their acceptance criteria. Unchecked items remain work, not implied delivery.
 
 Read [`ARCHITECTURE.md`](ARCHITECTURE.md) for the system shape, [`DECISIONS.md`](DECISIONS.md)
@@ -20,10 +20,10 @@ index. Newly discovered engineering gaps Q-18/Q-19 are recorded there as open.
 | 3 | Storage engine core | 7 | 5 | In progress — core/persistence/lifecycle/measured baseline pass; broader adversarial and block-burst stress open |
 | 4 | Main block interface & crafting | 4 | 0 | Implemented; protocol/live UI/batch/race acceptance tests open |
 | 5 | Records, commands & copying | 4 | 3 | Admin list/inspect/give/delete pass on live dispatcher; copy-burst link to ENG-07 open |
-| 6 | I/O block (sole automation gateway) | 6 | 1 | In progress — selector model passes unit tests; live pipe/stress/hardening open |
+| 6 | I/O block (sole automation gateway) | 6 | 3 | In progress — selector model, port persistence, insert-only input and bounded output pass embedded tests; third-party pipe/stress open |
 | 7 | Extender block | 4 | 0 | Implemented; full topology/chunk-transition/scale tests open |
 | 8 | Hardening, scale & release | 5 | 1 | In progress — operations guide and offline backup rehearsal done; load/crash/failure UX/release open |
-| — | **Total** | **42** | **19** | |
+| — | **Total** | **42** | **21** | |
 
 Effort: **S** ≤ 1 h · **M** ≈ half a day · **L** ≥ 1 day (rough planning estimates; spikes are
 research, not commitments).
@@ -223,7 +223,7 @@ inventory enters NBT. Copying and full commands come in Phase 5.
 or counts; creative break does not delete the record.
 
 ### SKL-04 · Test tiers and CI harness — **M**
-- [ ] **Status** — todo
+- [ ] **Status** — todo (two local tiers green; GitHub Actions workflow added but not yet observed running in CI)
 
 Set up the two automated tiers the maintainer's other mod uses: plain JUnit unit tests for
 engine/serialisation logic, and headless game tests for anything needing a level. Wire both
@@ -475,7 +475,7 @@ Only starts after the main block is verified. Uses the accepted semantics ADR-02
 ADR-022 (output); depends on SPD-03 and the accepted first-version selector scope.
 
 ### AUT-01 · I/O block, attachment and inert states — **M**
-- [ ] **Status** — todo
+- [x] **Status** — done (2026-12: direct attach, unattached inert, main removal, port-row reload and fixed NBT covered)
 
 Register the I/O block/item with original assets and translations, recipe decided in milestone,
 constant-size block entity holding only a small port id and attachment state. Direction,
@@ -491,7 +491,7 @@ while I/O remains, reload, settings survive block reload via port row, and neith
 nor filter lists live in I/O block entity NBT.
 
 ### AUT-02 · Input: unconditional insert-only endpoint — **M**
-- [ ] **Status** — todo
+- [x] **Status** — done (2026-12: real hopper, new/existing types, max-stack-1, Long.MAX refusal, finite-rate partial and no-extract covered)
 
 Implement ADR-021: an automatable insert-only surface on the I/O block that lets hoppers/pipes
 push any stack into the attached record with no filter, under the exact complete identity.

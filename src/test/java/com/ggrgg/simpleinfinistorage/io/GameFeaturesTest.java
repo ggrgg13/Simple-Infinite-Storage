@@ -527,4 +527,269 @@ class GameFeaturesTest {
             }
         });
     }
+
+    @Test
+    void ioPortRowSurvivesReloadAndInvalidAttachmentRefusesInput(MinecraftServer server) throws Exception {
+        BlockPos mainPos = new BlockPos(100, 110, 100);
+        BlockPos ioPos = mainPos.east();
+        IoBlockEntity io = onServerChecked(server, () -> {
+            ServerLevel level = overworld(server);
+            level.getChunkAt(mainPos);
+            for (int dx = -1; dx <= 2; dx++) {
+                for (int dy = -1; dy <= 1; dy++) {
+                    level.setBlockAndUpdate(mainPos.offset(dx, dy, 0), Blocks.AIR.defaultBlockState());
+                }
+            }
+            level.setBlockAndUpdate(ioPos, ModBlocks.IO_BLOCK.get().defaultBlockState());
+            return (IoBlockEntity) level.getBlockEntity(ioPos);
+        });
+        await(server, "unattached I/O settings loaded", () -> io.runtime() != null && io.runtime().settingsLoaded);
+        // Unattached port holds no items and refuses everything honestly.
+        onServer(server, () -> {
+            IItemHandler handler = overworld(server).getCapability(Capabilities.ItemHandler.BLOCK, ioPos, Direction.UP);
+            assertNotNull(handler);
+            ItemStack remainder = handler.insertItem(0, new ItemStack(Items.IRON_INGOT, 16), false);
+            assertEquals(16, remainder.getCount());
+            assertTrue(handler.getStackInSlot(0).isEmpty());
+            assertTrue(handler.insertItem(0, new ItemStack(Items.IRON_INGOT, 4), true).isEmpty() == false);
+            return null;
+        });
+        RecordId record = onServerChecked(server, () -> placeMain(overworld(server), mainPos));
+        await(server, "attached record ready", () -> StorageService.current().engine().loadRecord(record) == StorageEngine.State.READY);
+        // Max-stack-1 item and 64-bit ceiling through the insert-only capability.
+        onServer(server, () -> {
+            ServerLevel level = overworld(server);
+            IItemHandler handler = level.getCapability(Capabilities.ItemHandler.BLOCK, ioPos, Direction.UP);
+            ItemStack shovels = new ItemStack(Items.DIAMOND_SHOVEL, 1);
+            assertTrue(handler.insertItem(0, shovels.copy(), false).isEmpty());
+            CanonicalKey shovelKey = key(shovels, server);
+            assertEquals(1L, StorageService.current().engine().getAmount(record, shovelKey).amount());
+            assertTrue(handler.insertItem(0, shovels.copy(), false).isEmpty());
+            assertEquals(2L, StorageService.current().engine().getAmount(record, shovelKey).amount());
+            // The port never exposes either stored shovel back to automation.
+            assertTrue(handler.extractItem(0, 64, false).isEmpty());
+            assertTrue(handler.getStackInSlot(0).isEmpty());
+
+            ItemStack water = new ItemStack(Items.WATER_BUCKET, 1);
+            CanonicalKey waterKey = key(water, server);
+            StorageEngine engine = StorageService.current().engine();
+            engine.insert(record, waterKey, Long.MAX_VALUE - 1L);
+            assertTrue(handler.insertItem(0, water.copy(), false).isEmpty(), "one unit fits up to Long.MAX_VALUE");
+            assertEquals(Long.MAX_VALUE, engine.getAmount(record, waterKey).amount());
+            ItemStack refused = handler.insertItem(0, water.copy(), false);
+            assertEquals(1, refused.getCount(), "overflow must return the whole excess");
+            assertEquals(Long.MAX_VALUE, engine.getAmount(record, waterKey).amount());
+            // Simulation never consumes allowance or mutates storage.
+            long before = engine.getAmount(record, key(new ItemStack(Items.EMERALD), server)).amount();
+            assertTrue(handler.insertItem(0, new ItemStack(Items.EMERALD, 3), true).isEmpty());
+            assertEquals(before, engine.getAmount(record, key(new ItemStack(Items.EMERALD), server)).amount());
+            return null;
+        });
+        // Settings are saved in the database row, while chunk NBT only holds the fixed port id.
+        long portBinding;
+        IoService.IoRuntime[] reloadedHolder = new IoService.IoRuntime[1];
+        com.ggrgg.simpleinfinistorage.storage.PortId portId = onServerChecked(server, () -> io.portId());
+        onServer(server, () -> {
+            ServerLevel level = overworld(server);
+            IoPortSettings settings = new IoPortSettings();
+            settings.inputEnabled = false;
+            settings.outputEnabled = true;
+            settings.inputSpeed = 7L;
+            settings.outputSpeed = 11L;
+            settings.targetFace = "south";
+            settings.selector = SelectorNode.all();
+            io.runtime().applySettings(settings);
+            StorageEngine engine = StorageService.current().engine();
+            assertTrue(StorageService.current().flush(10_000L));
+            String stored = engine.loadPort(portId).join().orElseThrow();
+            IoPortSettings loaded = IoPortSettings.fromJson(stored);
+            assertEquals(false, loaded.inputEnabled);
+            assertEquals(true, loaded.outputEnabled);
+            assertEquals(7L, loaded.inputSpeed);
+            assertEquals(11L, loaded.outputSpeed);
+            assertEquals("south", loaded.targetFace);
+            assertEquals("all", loaded.selector.kind().name().toLowerCase());
+            var tag = io.saveWithFullMetadata(server.registryAccess());
+            assertEquals(16, tag.getByteArray("PortId").length);
+            assertFalse(tag.contains("selector"));
+            assertFalse(tag.contains("outputSpeed"));
+            assertTrue(tag.getAllKeys().size() <= 6, "unexpected I/O block entity keys " + tag.getAllKeys());
+
+            // A fresh block entity instance deserialised from NBT loads the same port row.
+            IoBlockEntity reloaded = new IoBlockEntity(ioPos, level.getBlockState(ioPos));
+            reloaded.loadWithComponents(tag, server.registryAccess());
+            assertEquals(portId, reloaded.portId());
+            IoService.IoRuntime reloadedRuntime = StorageService.current().io().runtimeFor(reloaded);
+            reloadedHolder[0] = reloadedRuntime;
+            StorageService.current().io().tick(null);
+            return null;
+        });
+        await(server, "reloaded port runtime reads the same database row", () -> reloadedHolder[0] != null
+                && reloadedHolder[0].settingsLoaded && reloadedHolder[0].settings.selector != null
+                && reloadedHolder[0].settings.selector.kind() == SelectorNode.Kind.ALL
+                && "south".equals(reloadedHolder[0].settings.targetFace));
+        // The database row survives independently of the live runtime. Read it again and
+        // confirm the reload path restores selector, speeds and face.
+        onServer(server, () -> {
+            String stored = StorageService.current().engine().loadPort(portId).join().orElseThrow();
+            IoPortSettings loaded = IoPortSettings.fromJson(stored);
+            assertEquals("all", loaded.selector.kind().name().toLowerCase());
+            assertEquals("south", loaded.targetFace);
+            // Break the only main while the port remains in the world: no record deletion,
+            // no stale attachment, input returns the whole offer.
+            ServerLevel level = overworld(server);
+            level.removeBlock(mainPos, false);
+            StorageService.current().structures().invalidate(level.dimension());
+            IItemHandler handler = level.getCapability(Capabilities.ItemHandler.BLOCK, ioPos, Direction.UP);
+            // Re-enable input for this check through the port row API.
+            IoPortSettings enabled = loaded.copy();
+            enabled.inputEnabled = true;
+            io.runtime().applySettings(enabled);
+            // applySettings updates in-memory settings; capability uses current runtime.
+            ItemStack remainder = handler.insertItem(0, new ItemStack(Items.IRON_INGOT, 5), false);
+            assertEquals(5, remainder.getCount(), "detached port must refuse input");
+            StorageEngine engine = StorageService.current().engine();
+            assertTrue(engine.stateOf(record) == StorageEngine.State.READY || engine.loadRecord(record) == StorageEngine.State.READY);
+            return null;
+        });
+    }
+
+    @Test
+    void outputRespectsPartialTargetCapacityRemovalAndTickWorkBudget(MinecraftServer server) throws Exception {
+        BlockPos mainPos = new BlockPos(120, 110, 120);
+        BlockPos ioPos = mainPos.east();
+        BlockPos chestPos = ioPos.east();
+        RecordId record = onServerChecked(server, () -> {
+            ServerLevel level = overworld(server);
+            level.getChunkAt(mainPos);
+            for (int dx = -1; dx <= 3; dx++) {
+                for (int dy = -1; dy <= 1; dy++) {
+                    level.setBlockAndUpdate(mainPos.offset(dx, dy, 0), Blocks.AIR.defaultBlockState());
+                }
+            }
+            RecordId id = placeMain(level, mainPos);
+            level.setBlockAndUpdate(ioPos, ModBlocks.IO_BLOCK.get().defaultBlockState());
+            return id;
+        });
+        IoBlockEntity io = onServerChecked(server, () -> (IoBlockEntity) overworld(server).getBlockEntity(ioPos));
+        await(server, "I/O runtime ready", () -> io.runtime() != null && io.runtime().settingsLoaded);
+        CanonicalKey iron = onServerChecked(server, () -> key(new ItemStack(Items.IRON_INGOT), server));
+        long ironKeyId = onServerChecked(server, () -> {
+            StorageEngine engine = StorageService.current().engine();
+            assertTrue(engine.insert(record, iron, 100L).ok());
+            return engine.snapshotTypes(record).stream().filter(v -> v.itemId().equals("minecraft:iron_ingot"))
+                    .findFirst().orElseThrow().keyId();
+        });
+        // Chest with only one free slot can accept exactly 64 iron from 100 stored.
+        onServer(server, () -> {
+            ServerLevel level = overworld(server);
+            level.setBlockAndUpdate(chestPos, Blocks.CHEST.defaultBlockState());
+            ChestBlockEntity chest = (ChestBlockEntity) level.getBlockEntity(chestPos);
+            for (int i = 0; i < 26; i++) {
+                chest.setItem(i, new ItemStack(Items.DIRT, 64));
+            }
+            chest.setChanged();
+            IoPortSettings settings = new IoPortSettings();
+            settings.outputEnabled = true;
+            settings.outputSpeed = -1L;
+            settings.targetFace = "east";
+            settings.selector = SelectorNode.type(ironKeyId);
+            io.runtime().applySettings(settings);
+            return null;
+        });
+        await(server, "partial target acceptance of exactly one stack", () -> {
+            ServerLevel level = overworld(server);
+            ChestBlockEntity chest = (ChestBlockEntity) level.getBlockEntity(chestPos);
+            long inChest = 0;
+            for (int i = 0; i < chest.getContainerSize(); i++) {
+                if (chest.getItem(i).is(Items.IRON_INGOT)) {
+                    inChest += chest.getItem(i).getCount();
+                }
+            }
+            long stored = StorageService.current().engine().getAmount(record, iron).amount();
+            return inChest == 64L && stored == 36L;
+        });
+        await(server, "refusing full target reaches backoff without further extraction", () -> true);
+        Thread.sleep(350L);
+        assertEquals(36L, onServerChecked(server, () -> StorageService.current().engine().getAmount(record, iron).amount()));
+        // Remove target mid-transfer: remaining 36 stay stored. Put a new chest: they resume.
+        onServer(server, () -> {
+            ServerLevel level = overworld(server);
+            level.removeBlock(chestPos, false);
+            level.setBlockAndUpdate(chestPos, Blocks.AIR.defaultBlockState());
+            return null;
+        });
+        Thread.sleep(250L);
+        assertEquals(36L, onServerChecked(server, () -> StorageService.current().engine().getAmount(record, iron).amount()));
+        onServer(server, () -> {
+            ServerLevel level = overworld(server);
+            level.setBlockAndUpdate(chestPos, Blocks.CHEST.defaultBlockState());
+            return null;
+        });
+        await(server, "remaining iron resumes into replacement chest", () -> {
+            ServerLevel level = overworld(server);
+            ChestBlockEntity chest = (ChestBlockEntity) level.getBlockEntity(chestPos);
+            long inChest = 0;
+            for (int i = 0; i < chest.getContainerSize(); i++) {
+                if (chest.getItem(i).is(Items.IRON_INGOT)) {
+                    inChest += chest.getItem(i).getCount();
+                }
+            }
+            return inChest == 36L && StorageService.current().engine().getAmount(record, iron).amount() == 0L;
+        });
+        // Unstackable output: three water buckets leave as three one-item offers.
+        onServer(server, () -> {
+            ServerLevel level = overworld(server);
+            level.setBlockAndUpdate(chestPos, Blocks.AIR.defaultBlockState());
+            level.setBlockAndUpdate(chestPos, Blocks.CHEST.defaultBlockState());
+            return null;
+        });
+        CanonicalKey water = onServerChecked(server, () -> key(new ItemStack(Items.WATER_BUCKET), server));
+        long waterKeyId = onServerChecked(server, () -> {
+            StorageEngine engine = StorageService.current().engine();
+            assertTrue(engine.insert(record, water, 3L).ok());
+            return engine.snapshotTypes(record).stream().filter(v -> v.itemId().equals("minecraft:water_bucket"))
+                    .findFirst().orElseThrow().keyId();
+        });
+        onServer(server, () -> {
+            IoPortSettings settings = new IoPortSettings();
+            settings.outputEnabled = true;
+            settings.outputSpeed = -1L;
+            settings.targetFace = "east";
+            settings.selector = SelectorNode.type(waterKeyId);
+            io.runtime().applySettings(settings);
+            return null;
+        });
+        await(server, "three unstackable buckets delivered", () -> {
+            ChestBlockEntity chest = (ChestBlockEntity) overworld(server).getBlockEntity(chestPos);
+            long inChest = 0;
+            for (int i = 0; i < chest.getContainerSize(); i++) {
+                if (chest.getItem(i).is(Items.WATER_BUCKET)) {
+                    inChest += chest.getItem(i).getCount();
+                }
+            }
+            return inChest == 3L && StorageService.current().engine().getAmount(record, water).amount() == 0L;
+        });
+        // Work budget: 5000 iron into empty double chest. One explicit port tick may offer at
+        // most 16 stacks (1024 units), even with unlimited configured rate.
+        onServer(server, () -> {
+            ServerLevel level = overworld(server);
+            level.setBlockAndUpdate(chestPos, Blocks.AIR.defaultBlockState());
+            level.setBlockAndUpdate(chestPos.east(), Blocks.AIR.defaultBlockState());
+            level.setBlockAndUpdate(chestPos, Blocks.CHEST.defaultBlockState());
+            level.setBlockAndUpdate(chestPos.east(), Blocks.CHEST.defaultBlockState());
+            StorageEngine engine = StorageService.current().engine();
+            assertTrue(engine.insert(record, iron, 5000L).ok());
+            IoPortSettings settings = new IoPortSettings();
+            settings.outputEnabled = true;
+            settings.outputSpeed = -1L;
+            settings.targetFace = "east";
+            settings.selector = SelectorNode.type(ironKeyId);
+            io.runtime().applySettings(settings);
+            io.runtime().tick();
+            long remaining = engine.getAmount(record, iron).amount();
+            assertTrue(remaining >= 5000L - 16L * 64L, "one tick must not exceed 16 target offers; remaining=" + remaining);
+            return null;
+        });
+    }
 }

@@ -14,7 +14,7 @@ limits, measurements, plans and the history of decisions.
 storage engine, main block terminal and ghost crafting protocol, commands/copying, I/O port
 with built-in selectors, and Extender structure logic exist under `src/`. Unit and
 embedded-server integration tests pass; the release jar bundles SQLite and started a real
-installed NeoForge server on Windows. Nineteen of 42 roadmap items are checked; unchecked items
+installed NeoForge server on Windows. Twenty-one of 42 roadmap items are checked; unchecked items
 are not claimed delivered. New engineering gaps are Q-18 (measured directory memory above the
 planning target) and Q-19 (Linux real-jar run, live client checklist, real pipe mod) in
 [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md). Start reading progress and acceptance evidence in
