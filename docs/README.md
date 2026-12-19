@@ -14,7 +14,7 @@ limits, measurements, plans and the history of decisions.
 storage engine, main block terminal and ghost crafting protocol, commands/copying, I/O port
 with built-in selectors, and Extender structure logic exist under `src/`. Unit and
 embedded-server integration tests pass; the release jar bundles SQLite and started a real
-installed NeoForge server on Windows. Thirteen of 42 roadmap items are checked; unchecked items
+installed NeoForge server on Windows. Nineteen of 42 roadmap items are checked; unchecked items
 are not claimed delivered. New engineering gaps are Q-18 (measured directory memory above the
 planning target) and Q-19 (Linux real-jar run, live client checklist, real pipe mod) in
 [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md). Start reading progress and acceptance evidence in
@@ -31,6 +31,7 @@ planning target) and Q-19 (Linux real-jar run, live client checklist, real pipe 
 | [`PERFORMANCE.md`](PERFORMANCE.md) | Scaling axes, expected cost of each path, memory model, chunk-ban reasoning and measured engine results with budgets/limits | Before adding a hot path or claiming a performance property |
 | [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md) | Resolved planning-question index plus newly discovered open engineering gaps Q-18/Q-19 | Before reopening a design choice or claiming the memory/verification gaps are closed |
 | [`REFERENCES.md`](REFERENCES.md) | Upstream mods cloned for study, pinned commits, verified source findings, and what we borrow or deliberately reject | Before citing AE2/RS behaviour or reopening the persistence design |
+| [`OPERATIONS.md`](OPERATIONS.md) | Administrator facts: config defaults, database backup/restore, commands/permissions, I/O selector schema, tick budgets, supported scale and known limits | Before operating, backing up or auditing a save |
 | [`../AGENTS.md`](../AGENTS.md) | Conventions for contributors and agents: how to communicate with the maintainer, evidence rules, requirements and documentation duties | Before touching anything |
 
 ## What belongs where

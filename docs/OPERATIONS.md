@@ -1,0 +1,114 @@
+# Operating and recovering a save
+
+This is the administrator-facing facts sheet promised by HRD-04. It describes implemented
+behaviour and rehearsed recovery steps; the repository-root README remains the maintainer's
+public storefront.
+
+## Requirements and build
+
+- Minecraft 1.21.1, NeoForge 21.1.249, Java 21. Build with the committed wrapper via
+  `mc_gradle build`; `runData` regenerates resources; `engineBench` reproduces measurements.
+- The release jar bundles `sqlite-jdbc:3.55.0.0` through Jar-in-Jar. Windows real installed
+  server startup is verified; Linux execution is still an open verification item (Q-19).
+
+## Configuration
+
+The generated file is `config/simple_infinite_storage-common.toml`:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `storage.copyingEnabled` | `true` | Enables creative pick-block copies and the survival fresh+bound → two bound recipe. Disabling refuses new copies/placements of an already-bound item while leaving existing copies and records untouched. Placement refuses without consuming the item. |
+| `storage.strictDurability` | `false` | When `true`, each operation waits for its durable SQLite commit before being acknowledged (measured ~3.45 ms/op here, zero acknowledged-loss window). When `false`, operations apply in memory and group commit flushes at tick end and before chunk data is written. |
+| `automation.maxInputSpeed` | `-1` | Config ceiling for per-port input items/tick; `-1` means no config ceiling. |
+| `automation.maxOutputSpeed` | `-1` | Config ceiling for per-port output items/tick; `-1` means no config ceiling. |
+
+Changing config never deletes, splits or migrates records. The copying switch is read at
+placement/copy time; existing copies continue to work after it is disabled.
+
+## Database location, schema and backup
+
+- One database per save: `<world root>/simple_infinite_storage/storage.db`, alongside that
+  save's own data, shared by all dimensions of that save. It is never global across saves.
+- SQLite WAL mode; `storage.db-wal` and `storage.db-shm` are transient companions while running.
+- Schema version 1, stored in the `meta` table. Opening a newer schema is refused without
+  modification. Migrations are intended to run transactionally; only schema 1 exists today.
+- `PRAGMA quick_check` runs on open. A corrupt or unsupported database leaves storage
+  unavailable; the mod never falls back to chunk or item NBT.
+
+**Offline backup (rehearsed by test):** stop the server/world cleanly. Clean close checkpoints
+and truncates the WAL, so copying `storage.db` alone is complete. Copying the whole
+`simple_infinite_storage` folder is also safe. The backup can be restored into a different
+save or absolute directory and reopened with identical item amounts and binding metadata.
+
+**Restore:** stop the server, replace the save's `simple_infinite_storage` folder with the
+backup, then start. Do not copy only the main file while a process is writing and expect a
+consistent point-in-time snapshot; no live online-backup command is implemented. A clean
+shutdown or stopped-folder copy is the supported procedure.
+
+## Commands and permissions
+
+Root `/simpleinfinistorage`, alias `/sis`; all require permission level 2 (admin).
+
+| Command | Behaviour |
+|---|---|
+| `list [page]` | Page size 8. Shows total, then id, stored type count, logical size estimate (key bytes + row overhead) and known binding count. Never prints the inventory. |
+| `inspect <id> [item]` | Record summary plus, optionally, exact stored amount of a default-component item id such as `minecraft:diamond`. Does not dump other types. |
+| `give <player> <id>` | Produces one block bound to an existing id only. Unknown/malformed ids are refused and never create a record. The item lands in the player inventory or drops if full. Placement still obeys the copying switch. |
+| `delete <id>` | Refuses a non-empty record until `confirm` is appended; refuses a known-bound record until `force` is appended. Both may be supplied in either order. Force warns that bound blocks become invalid rather than rebound. Deletes entries, bindings and the record row atomically; key dictionary rows are retained so durable selector ids never alias a new type. SQLite reuses pages; immediate file shrinkage is not promised. |
+
+There is no automatic record deletion, including for empty, broken, lost, unloaded or failed
+records. There is no whole-inventory chat/log dump. Logical sizes are estimates, not exact
+per-record SQLite page attribution.
+
+## I/O port settings
+
+Right-click an I/O block to edit its database-backed settings. The block entity stores only a
+16-byte port id. Defaults: input enabled, output disabled, no selector, both speeds `-1`
+(use config ceiling), target face `north`. Speed is items/tick; the effective value is the
+stricter of the port value and config ceiling. `-1` removes the rate throttle, not the
+internal tick work budget.
+
+- Input capability has one placeholder slot that always reports empty; extraction always
+  returns empty. Input accepts any offered stack under its exact identity, limited by input
+  allowance, 64-bit headroom and honest readiness. Refused parts stay with the caller.
+- Output is active and selector-driven. The configured target face must point at an adjacent
+  block exposing a standard item handler; only concrete stack insertion is attempted on it.
+  Storage is decremented for accepted delivery and any unaccepted remainder is returned.
+- Built-in selector kinds (JSON `"kind"`): `all`, `item` (`id`), `tag` (`id` item tag),
+  `type` (`keyId` durable exact stored type), `amount` (`op` = gte/gt/lte/lt/eq, `value`),
+  `list` (`include`/`exclude` arrays of `item`/`tag`/`type` patterns and optional
+  `minAmount`/`maxAmount`), and composites `and`/`or` (`children`) / `not` (`child`).
+  Definitions are bounded at depth 24, 512 nodes, 2048 patterns and 256 KiB JSON. Unknown,
+  malformed or too-deep definitions are rejected; an invalid stored row leaves that port inert
+  and logs an error instead of crashing or deleting data.
+- Per-port tick budgets: up to 256 directory candidates examined, 16 target offers, 256 target
+  slots per offer. Refusing targets trigger exponential backoff. Tags resolve live each tick.
+
+## Extender and terminal behaviour
+
+Extenders connect by faces to Extenders/mains. Only loaded mains count: exactly one loaded
+main in a component makes all Extenders in it valid proxies; zero or two-plus make them
+invalid. A main is never disabled by an Extender conflict. An I/O block touching two distinct
+structures or an invalid Extender is inert. An I/O block touching multiple blocks of the same
+valid structure is fine. Breaking an Extender only changes topology and drops an ordinary
+Extender item.
+
+Right-clicking a main or valid Extender opens a terminal with no distance or dimension gate.
+The server validates the player/session, live binding (when the target chunk is loaded),
+record readiness and every intent. Unloaded target chunks do not fail by distance; loading
+state and unavailable/deleted states are shown honestly. Pages hold at most 45 rows; queries
+read canonical keys in 128-key asynchronous chunks. Ghost crafting uses the live recipe manager;
+recipes needing a real catalyst in the grid are reported unsupported. Container remainders
+return to storage; results are delivered to the player inventory.
+
+## Supported scale and known limits
+
+- Measured and supported in this baseline: one loaded record with 1,000,000 distinct 128-byte
+  types at ~200.8 bytes/type heap and ~273 MiB disk; cold reload 0.851 s; see
+  [`PERFORMANCE.md`](PERFORMANCE.md) for hardware and all raw rows. 10M types and live-server
+  tick percentiles are not yet measured.
+- Planning hoped for tens of bytes/type; measured is ~200 bytes/type. Q-18 tracks whether to
+  optimise the directory or accept this supported scale for the release.
+- Amounts per type are signed 64-bit; overflow refuses the excess, never wraps or deletes.
+- Third-party pipe/logistics compatibility and Linux real-jar execution remain unverified
+  (Q-19). Vanilla hopper push and chest output are verified on the embedded server.

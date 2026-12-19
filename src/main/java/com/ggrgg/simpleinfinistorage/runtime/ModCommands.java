@@ -47,10 +47,11 @@ public final class ModCommands {
                 .then(Commands.literal("inspect")
                         .then(Commands.argument("id", StringArgumentType.word())
                                 .executes(context -> inspect(context, StringArgumentType.getString(context, "id"), null))
-                                .then(Commands.argument("item", StringArgumentType.word())
+                                .then(Commands.argument("item", net.minecraft.commands.arguments.ResourceLocationArgument.id())
                                         .executes(context -> inspect(context,
                                                 StringArgumentType.getString(context, "id"),
-                                                StringArgumentType.getString(context, "item"))))))
+                                                net.minecraft.commands.arguments.ResourceLocationArgument
+                                                        .getId(context, "item").toString())))))
                 .then(Commands.literal("give")
                         .then(Commands.argument("player", EntityArgument.player())
                                 .then(Commands.argument("id", StringArgumentType.word())

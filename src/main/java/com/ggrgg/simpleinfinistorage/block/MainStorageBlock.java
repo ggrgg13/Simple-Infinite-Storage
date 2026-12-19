@@ -117,7 +117,10 @@ public final class MainStorageBlock extends BaseEntityBlock {
                 if (id != null && service != null) {
                     service.unbindBlock(StorageService.refOf(level, pos));
                 }
-                if (id != null && player.isCreative()) {
+                // Drop for every game mode and tool quality. Vanilla only calls playerDestroy
+                // when the tool can harvest, so relying on that path could remove the block
+                // without returning its binding item (and lose the only recovery token).
+                if (id != null) {
                     popResource(level, pos, BoundStacks.storage(id));
                 }
             }
@@ -129,7 +132,9 @@ public final class MainStorageBlock extends BaseEntityBlock {
     public void playerDestroy(Level level, Player player, BlockPos pos, BlockState state,
                               @Nullable BlockEntity blockEntity, ItemStack tool) {
         if (blockEntity instanceof MainStorageBlockEntity entity && entity.recordId() != null) {
-            popResource(level, pos, BoundStacks.storage(entity.recordId()));
+            if (!entity.isDropHandled()) {
+                popResource(level, pos, BoundStacks.storage(entity.recordId()));
+            }
             return;
         }
         super.playerDestroy(level, player, pos, state, blockEntity, tool);

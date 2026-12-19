@@ -149,6 +149,7 @@ design.
 | [`PERFORMANCE.md`](docs/PERFORMANCE.md) | cost model, limits, measurement plan and results |
 | [`OPEN-QUESTIONS.md`](docs/OPEN-QUESTIONS.md) | resolved-question index; new questions discovered in implementation are added here |
 | [`REFERENCES.md`](docs/REFERENCES.md) | reference clones, pins, verified findings |
+| [`OPERATIONS.md`](docs/OPERATIONS.md) | administrator facts: config, backup/restore, commands, I/O schema, budgets, limits |
 
 When work completes, flip its roadmap status and update dashboard counts in the same commit.
 A deviation gets a decision entry, not a silently edited plan. Obsolete items are marked

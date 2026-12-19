@@ -666,7 +666,7 @@ public final class TerminalService implements StorageService.ServerTicker {
                 session.ghost[payload.ghostSlot()] = new CanonicalKey(bytes, view.itemId());
             }
         }
-        cancelBatch(player, session, "ghost_changed", false);
+        cancelBatch(player, session, "ghost_changed", true);
         recomputePreview(player, session, true);
     }
 

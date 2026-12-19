@@ -320,4 +320,28 @@ class StorageEngineTest {
             engine.flush(5000L);
         }
     }
+
+    @Test
+    void stoppedSaveFolderBackupRestoresIdenticalContents() throws Exception {
+        java.nio.file.Path source = tempDir.resolve("original.db");
+        RecordId id = RecordId.random();
+        CanonicalKey key = key("backup-key");
+        try (StorageEngine engine = StorageEngine.open(source, StorageEngine.EngineConfig.defaults(false))) {
+            assertTrue(engine.createRecord(id));
+            assertEquals(1_234_567_890_123L, engine.insert(id, key, 1_234_567_890_123L).accepted());
+            assertTrue(engine.putBinding(new BlockRef("minecraft:overworld", 4, 5, 6), id));
+            engine.flush(5000L);
+        }
+        java.nio.file.Path backupDir = tempDir.resolve("backup-folder");
+        java.nio.file.Files.createDirectories(backupDir);
+        // A clean shutdown checkpoints and truncates the WAL, so copying the single database
+        // file is a complete offline backup. The backup can live in another absolute folder.
+        java.nio.file.Files.copy(source, backupDir.resolve("storage.db"));
+        try (StorageEngine restored = StorageEngine.open(backupDir.resolve("storage.db"),
+                StorageEngine.EngineConfig.defaults(false))) {
+            awaitReady(restored, id);
+            assertEquals(1_234_567_890_123L, awaitRead(restored, id, key).amount());
+            assertTrue(restored.bindingsOf(id).join().contains(new BlockRef("minecraft:overworld", 4, 5, 6)));
+        }
+    }
 }

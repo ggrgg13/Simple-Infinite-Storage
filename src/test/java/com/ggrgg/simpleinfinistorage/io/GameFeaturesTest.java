@@ -294,6 +294,27 @@ class GameFeaturesTest {
             assertEquals(OperationStatus.OK, engine.getAmount(id, key).status());
             assertEquals(1000L, engine.getAmount(id, key).amount());
             assertEquals(0, StorageService.current().activeBindingCount(id));
+
+            // Creative break also drops the bound item and never deletes the record.
+            level.setBlockAndUpdate(pos, ModBlocks.STORAGE_BLOCK.get().defaultBlockState());
+            MainStorageBlockEntity creativeBe = (MainStorageBlockEntity) level.getBlockEntity(pos);
+            creativeBe.bind(id);
+            StorageService.current().bindBlock(StorageService.refOf(level, pos), id);
+            player.getAbilities().instabuild = true;
+            BlockState creativeState = level.getBlockState(pos);
+            creativeState.getBlock().playerWillDestroy(level, pos, creativeState, player);
+            assertTrue(level.removeBlock(pos, false));
+            List<ItemEntity> afterCreative = level.getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(2.0));
+            boolean foundCreativeDrop = false;
+            for (ItemEntity drop : afterCreative) {
+                if (drop.getItem().is(ModBlocks.STORAGE_ITEM.get()) && id.equals(drop.getItem().get(ModComponents.RECORD_ID.get()))) {
+                    foundCreativeDrop = true;
+                }
+            }
+            assertTrue(foundCreativeDrop, "creative break must drop an item carrying the record id");
+            assertEquals(1000L, engine.getAmount(id, key).amount(), "creative break must retain the record");
+            assertEquals(0, StorageService.current().activeBindingCount(id));
+            player.getAbilities().instabuild = false;
         });
     }
 

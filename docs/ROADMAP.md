@@ -3,7 +3,7 @@
 This is the live progress tracker for Simple Infinite Storage: NeoForge 1.21.1, a storage block
 with unlimited item capacity/types and a crafting table, backed by a save-scoped database, with
 automation only through a dedicated I/O block and reach extended by Extender blocks. The first
-implementation is in place and under verification/hardening; thirteen items below have passed
+implementation is in place and under verification/hardening; nineteen items below have passed
 their acceptance criteria. Unchecked items remain work, not implied delivery.
 
 Read [`ARCHITECTURE.md`](ARCHITECTURE.md) for the system shape, [`DECISIONS.md`](DECISIONS.md)
@@ -16,14 +16,14 @@ index. Newly discovered engineering gaps Q-18/Q-19 are recorded there as open.
 |---|---|---|---|---|
 | 0 | Planning baseline | 4 | 4 | **Done** |
 | 1 | Feasibility spikes & decisions | 4 | 2 | In progress — packaging/scale/crash and identity pass; Linux run and real-pipe breadth open |
-| 2 | Scaffold & walking skeleton | 4 | 1 | In progress — build/dev server pass; live client and formal game-test tier gaps |
+| 2 | Scaffold & walking skeleton | 4 | 3 | In progress — build/assets/lifecycle pass; formal game-test tier and CI unverified |
 | 3 | Storage engine core | 7 | 5 | In progress — core/persistence/lifecycle/measured baseline pass; broader adversarial and block-burst stress open |
 | 4 | Main block interface & crafting | 4 | 0 | Implemented; protocol/live UI/batch/race acceptance tests open |
-| 5 | Records, commands & copying | 4 | 0 | Implemented; admin and copy-burst acceptance tests open |
+| 5 | Records, commands & copying | 4 | 3 | Admin list/inspect/give/delete pass on live dispatcher; copy-burst link to ENG-07 open |
 | 6 | I/O block (sole automation gateway) | 6 | 1 | In progress — selector model passes unit tests; live pipe/stress/hardening open |
 | 7 | Extender block | 4 | 0 | Implemented; full topology/chunk-transition/scale tests open |
-| 8 | Hardening, scale & release | 5 | 0 | Planned |
-| — | **Total** | **42** | **13** | |
+| 8 | Hardening, scale & release | 5 | 1 | In progress — operations guide and offline backup rehearsal done; load/crash/failure UX/release open |
+| — | **Total** | **42** | **19** | |
 
 Effort: **S** ≤ 1 h · **M** ≈ half a day · **L** ≥ 1 day (rough planning estimates; spikes are
 research, not commitments).
@@ -199,7 +199,7 @@ dependencies yet.
 mod listed and no loader errors.
 
 ### SKL-02 · Block, item, recipe and placeholder client assets — **S**
-- [ ] **Status** — todo
+- [x] **Status** — done (2026-12)
 
 Register the main block and block item, a creative tab entry, translations in `en_us` and
 `zh_cn`, placeholder model/texture, blockstate, loot table and the shaped recipe (eight chests
@@ -210,7 +210,7 @@ binding state. All art and text original.
 language files; recipe is generated from a provider rather than hand-edited output.
 
 ### SKL-03 · Block entity binding and lifecycle skeleton — **M**
-- [ ] **Status** — todo
+- [x] **Status** — done (2026-12)
 
 Implement placement/break binding against a small record-id abstraction according to ADR-010:
 constant-size block entity data; dropped item carries the id; breaking in survival and creative
@@ -410,7 +410,7 @@ explicit deletion; administrators can see and manage them; configurable copies l
 exist in several places. Depends on Phase 3/4; does not require I/O.
 
 ### REC-01 · Persistent record registry, bindings and size accounting — **M**
-- [ ] **Status** — todo
+- [x] **Status** — done (2026-12)
 
 Maintain a durable registry of records and known block references (which record each placed
 block binds to, by dimension/position, updated on place/break and reconciled on load) so the
@@ -424,7 +424,7 @@ unloaded; sizes/type counts match engine data; binding references update on brea
 never cause deletion.
 
 ### REC-02 · Administration commands: list, inspect, give existing id — **M**
-- [ ] **Status** — todo
+- [x] **Status** — done (2026-12)
 
 Per ADR-010 (accepted rules from Q-15): permission-gated commands to list records with summary and logical data size estimate,
 inspect one record's binding state/type count/amount of a named type, and give a storage block
@@ -436,7 +436,7 @@ unbound existing record, and no creation path. Output stays bounded for a record
 types.
 
 ### REC-03 · Explicit record deletion and space reclamation — **M**
-- [ ] **Status** — todo
+- [x] **Status** — done (2026-12)
 
 Implement deletion only through an explicit confirmed administrative command, per ADR-010: refuse
 non-empty without confirmation, refuse bound records unless forced with warning, make bound
@@ -693,7 +693,7 @@ log paths.
 silently discards or duplicates items.
 
 ### HRD-04 · Documentation, config and migration readiness review — **M**
-- [ ] **Status** — todo
+- [x] **Status** — done (2026-12: OPERATIONS.md, generated config verified, offline backup/restore tested)
 
 Write down the durable facts a future maintainer needs: config options and defaults (copy
 switch, I/O maximum speed), database location/backup, schema version/migration policy,

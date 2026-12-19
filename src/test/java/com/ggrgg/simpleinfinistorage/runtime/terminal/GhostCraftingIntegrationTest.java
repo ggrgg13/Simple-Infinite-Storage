@@ -136,6 +136,39 @@ class GhostCraftingIntegrationTest {
         }
     }
 
+    @Test
+    void generatedStorageRecipesResolveThroughTheLiveRecipeManager(MinecraftServer server) throws Exception {
+        RecordId id = RecordId.of(0x5151L, 0x7373L);
+        onServer(server, () -> {
+            var chest = new ItemStack(Items.CHEST);
+            var table = new ItemStack(Items.CRAFTING_TABLE);
+            var grid = java.util.Arrays.asList(chest.copy(), chest.copy(), chest.copy(), chest.copy(), table,
+                    chest.copy(), chest.copy(), chest.copy(), chest.copy());
+            var input = net.minecraft.world.item.crafting.CraftingInput.of(3, 3, grid);
+            var holder = server.getRecipeManager().getRecipeFor(
+                    net.minecraft.world.item.crafting.RecipeType.CRAFTING, input, server.overworld());
+            assertTrue(holder.isPresent(), "storage block recipe must load from generated data");
+            ItemStack result = holder.get().value().assemble(input, server.registryAccess());
+            assertTrue(result.is(com.ggrgg.simpleinfinistorage.registry.ModBlocks.STORAGE_ITEM.get()));
+            assertEquals(1, result.getCount());
+            assertFalse(result.has(com.ggrgg.simpleinfinistorage.registry.ModComponents.RECORD_ID.get()),
+                    "a newly crafted block must be unbound");
+
+            var fresh = com.ggrgg.simpleinfinistorage.item.BoundStacks.storage(null);
+            var bound = com.ggrgg.simpleinfinistorage.item.BoundStacks.storage(id);
+            var copyGrid = java.util.Arrays.asList(fresh, bound, ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY,
+                    ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY);
+            var copyInput = net.minecraft.world.item.crafting.CraftingInput.of(3, 3, copyGrid);
+            var copyHolder = server.getRecipeManager().getRecipeFor(
+                    net.minecraft.world.item.crafting.RecipeType.CRAFTING, copyInput, server.overworld());
+            assertTrue(copyHolder.isPresent(), "copy recipe must load from generated data");
+            ItemStack copies = copyHolder.get().value().assemble(copyInput, server.registryAccess());
+            assertEquals(2, copies.getCount());
+            assertEquals(id, copies.get(com.ggrgg.simpleinfinistorage.registry.ModComponents.RECORD_ID.get()));
+            return null;
+        });
+    }
+
     private static GhostRecipeEngine.Evaluation evaluate(MinecraftServer server, StorageEngine engine, RecordId id,
                                                         int slot, CanonicalKey key) {
         CanonicalKey[] grid = new CanonicalKey[9];
