@@ -1,0 +1,70 @@
+### Gradle ###
+.gradle
+build/
+!gradle/wrapper/gradle-wrapper.jar
+!**/src/**/build/
+
+### IntelliJ IDEA ###
+.idea/
+*.iws
+*.iml
+*.ipr
+out/
+!**/src/**/out/
+
+.run/
+
+### Eclipse ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings/
+.springBeans
+.sts4-cache
+bin/
+!**/src/**/bin/
+
+### VS Code ###
+.vscode/
+
+### Mac OS ###
+.DS_Store
+
+### Minecraft Modding ###
+run/
+!**/src/**/run/
+**/src/generated/**/.cache/
+repo/
+!**/src/**/repo/
+
+### Reference libraries ###
+/lib/
+
+### Logs ###
+*.log
+hs_err_pid*
+
+### Local database files from dev runs and tests (never commit item data) ###
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+### Editor swap/backup files ###
+*~
+*.swp
+*.swo
+*.bak
+
+### Environment variables and local machine config ###
+.env
+local.properties
+
+### 3D model sources ###
+*.bbmodel
+*.blend
+
+.codex-tmp/
