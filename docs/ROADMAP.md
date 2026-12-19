@@ -509,7 +509,7 @@ change; no external caller can read or extract a stored type; nothing is voided,
 acknowledged into a void.
 
 ### AUT-03 · Output engine: target acceptance, delivery and tick safety — **L**
-- [ ] **Status** — todo
+- [ ] **Status** — todo (chest accept/partial/full refusal, unstackable delivery, removal/replacement, finite-rate no-banking, 16-offer tick budget and 250-step random conservation pass; hopper/modded target variants remain unverified)
 
 Implement the active output loop of ADR-022 over a selector result. For each candidate it
 offers a concrete stack to the configured target inventory and learns only whether the target

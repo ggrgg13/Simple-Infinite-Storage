@@ -792,4 +792,155 @@ class GameFeaturesTest {
             return null;
         });
     }
+
+    @Test
+    void finiteOutputRateIsHonouredAndUnusedAllowanceIsNotBanked(MinecraftServer server) throws Exception {
+        BlockPos mainPos = new BlockPos(140, 110, 140);
+        BlockPos ioPos = mainPos.east();
+        BlockPos chestPos = ioPos.east();
+        RecordId record = onServerChecked(server, () -> {
+            ServerLevel level = overworld(server);
+            level.getChunkAt(mainPos);
+            for (int dx = -1; dx <= 3; dx++) {
+                for (int dy = -1; dy <= 1; dy++) {
+                    level.setBlockAndUpdate(mainPos.offset(dx, dy, 0), Blocks.AIR.defaultBlockState());
+                }
+            }
+            RecordId id = placeMain(level, mainPos);
+            level.setBlockAndUpdate(ioPos, ModBlocks.IO_BLOCK.get().defaultBlockState());
+            level.setBlockAndUpdate(chestPos, Blocks.CHEST.defaultBlockState());
+            return id;
+        });
+        IoBlockEntity io = onServerChecked(server, () -> (IoBlockEntity) overworld(server).getBlockEntity(ioPos));
+        await(server, "rate test runtime", () -> io.runtime() != null && io.runtime().settingsLoaded);
+        CanonicalKey iron = onServerChecked(server, () -> key(new ItemStack(Items.IRON_INGOT), server));
+        onServer(server, () -> {
+            StorageEngine engine = StorageService.current().engine();
+            assertTrue(engine.insert(record, iron, 5000L).ok());
+            long keyId = engine.snapshotTypes(record).stream().filter(v -> v.itemId().equals("minecraft:iron_ingot"))
+                    .findFirst().orElseThrow().keyId();
+            IoPortSettings settings = new IoPortSettings();
+            settings.outputEnabled = true;
+            settings.outputSpeed = 10L;
+            settings.targetFace = "east";
+            settings.selector = SelectorNode.type(keyId);
+            io.runtime().applySettings(settings);
+            // Both explicit ticks happen in one server tick, so the allowance cannot refill
+            // between them and unused allowance must not have been banked.
+            io.runtime().tick();
+            ChestBlockEntity chest = (ChestBlockEntity) overworld(server).getBlockEntity(chestPos);
+            assertEquals(10L, chestIron(chest));
+            assertEquals(4990L, engine.getAmount(record, iron).amount());
+            io.runtime().tick();
+            assertEquals(10L, chestIron(chest), "second tick in the same server tick must not bank allowance");
+            assertEquals(4990L, engine.getAmount(record, iron).amount());
+            return null;
+        });
+    }
+
+    private static long chestIron(ChestBlockEntity chest) {
+        long count = 0;
+        for (int i = 0; i < chest.getContainerSize(); i++) {
+            if (chest.getItem(i).is(Items.IRON_INGOT)) {
+                count += chest.getItem(i).getCount();
+            }
+        }
+        return count;
+    }
+
+    private static long chestCount(ChestBlockEntity chest, net.minecraft.world.item.Item item) {
+        long count = 0;
+        for (int i = 0; i < chest.getContainerSize(); i++) {
+            if (chest.getItem(i).is(item)) {
+                count += chest.getItem(i).getCount();
+            }
+        }
+        return count;
+    }
+
+    @Test
+    void randomizedInputExtractionAndOutputConserveStoragePlusTargets(MinecraftServer server) throws Exception {
+        BlockPos mainPos = new BlockPos(160, 110, 160);
+        BlockPos ioPos = mainPos.east();
+        BlockPos chestPos = ioPos.east();
+        RecordId record = onServerChecked(server, () -> {
+            ServerLevel level = overworld(server);
+            level.getChunkAt(mainPos);
+            for (int dx = -1; dx <= 3; dx++) {
+                for (int dy = -1; dy <= 1; dy++) {
+                    level.setBlockAndUpdate(mainPos.offset(dx, dy, 0), Blocks.AIR.defaultBlockState());
+                }
+            }
+            RecordId id = placeMain(level, mainPos);
+            level.setBlockAndUpdate(ioPos, ModBlocks.IO_BLOCK.get().defaultBlockState());
+            level.setBlockAndUpdate(chestPos, Blocks.CHEST.defaultBlockState());
+            return id;
+        });
+        IoBlockEntity io = onServerChecked(server, () -> (IoBlockEntity) overworld(server).getBlockEntity(ioPos));
+        await(server, "random conservation runtime", () -> io.runtime() != null && io.runtime().settingsLoaded);
+        CanonicalKey iron = onServerChecked(server, () -> key(new ItemStack(Items.IRON_INGOT), server));
+        CanonicalKey gold = onServerChecked(server, () -> key(new ItemStack(Items.GOLD_INGOT), server));
+        onServer(server, () -> {
+            ServerLevel level = overworld(server);
+            StorageEngine engine = StorageService.current().engine();
+            ChestBlockEntity chest = (ChestBlockEntity) level.getBlockEntity(chestPos);
+            java.util.Random random = new java.util.Random(0x10C0A5EEDL);
+            long modelIron = 0L;
+            long modelGold = 0L;
+            for (int step = 0; step < 250; step++) {
+                int action = random.nextInt(10);
+                boolean useIron = random.nextBoolean();
+                CanonicalKey key = useIron ? iron : gold;
+                if (action < 3) {
+                    long request = 1L + random.nextInt(160);
+                    AmountResult result = engine.insert(record, key, request);
+                    assertTrue(result.ok());
+                    if (useIron) {
+                        modelIron += result.accepted();
+                    } else {
+                        modelGold += result.accepted();
+                    }
+                } else if (action < 5) {
+                    long request = 1L + random.nextInt(120);
+                    AmountResult result = engine.extract(record, key, request, false);
+                    assertTrue(result.ok());
+                    if (useIron) {
+                        modelIron -= result.amount();
+                    } else {
+                        modelGold -= result.amount();
+                    }
+                }
+                // Reconfigure each step to reset volatile backoff, then perform one bounded tick.
+                IoPortSettings settings = new IoPortSettings();
+                settings.outputEnabled = true;
+                settings.outputSpeed = random.nextBoolean() ? -1L : 37L;
+                settings.targetFace = "east";
+                settings.selector = random.nextInt(4) == 0 ? SelectorNode.all()
+                        : SelectorNode.or(List.of(SelectorNode.item("minecraft:iron_ingot"),
+                        SelectorNode.item("minecraft:gold_ingot")));
+                io.runtime().applySettings(settings);
+                io.runtime().tick();
+                // Simulate a consumer taking some random target slot contents out of the system.
+                int slot = random.nextInt(chest.getContainerSize());
+                ItemStack removed = chest.getItem(slot);
+                if (!removed.isEmpty() && random.nextInt(3) == 0) {
+                    if (removed.is(Items.IRON_INGOT)) {
+                        modelIron -= removed.getCount();
+                    } else if (removed.is(Items.GOLD_INGOT)) {
+                        modelGold -= removed.getCount();
+                    }
+                    chest.setItem(slot, ItemStack.EMPTY);
+                    chest.setChanged();
+                }
+                long storedIron = engine.getAmount(record, iron).amount();
+                long storedGold = engine.getAmount(record, gold).amount();
+                assertEquals(modelIron, storedIron + chestCount(chest, Items.IRON_INGOT),
+                        "iron conservation failed at step " + step);
+                assertEquals(modelGold, storedGold + chestCount(chest, Items.GOLD_INGOT),
+                        "gold conservation failed at step " + step);
+                assertTrue(storedIron >= 0 && storedGold >= 0 && modelIron >= 0 && modelGold >= 0);
+            }
+            return null;
+        });
+    }
 }
