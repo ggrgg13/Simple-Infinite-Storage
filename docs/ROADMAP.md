@@ -1,29 +1,29 @@
 # Roadmap
 
-**Planning freeze plan.** This is the live progress tracker for
-Simple Infinite Storage: NeoForge 1.21.1, a storage block with unlimited item capacity/types and
-a crafting table, backed by a save-scoped database, with automation only through a dedicated I/O
-block and reach extended later by Extender blocks. Planning is complete with all questions
-resolved; nothing is implemented yet. Start coding with the Phase 1 spikes, then the scaffold.
+This is the live progress tracker for Simple Infinite Storage: NeoForge 1.21.1, a storage block
+with unlimited item capacity/types and a crafting table, backed by a save-scoped database, with
+automation only through a dedicated I/O block and reach extended by Extender blocks. The first
+implementation is in place and under verification/hardening; thirteen items below have passed
+their acceptance criteria. Unchecked items remain work, not implied delivery.
 
 Read [`ARCHITECTURE.md`](ARCHITECTURE.md) for the system shape, [`DECISIONS.md`](DECISIONS.md)
 for accepted decisions and [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md) for the resolved-question
-index. Engineering unknowns remaining are measurements, not unanswered design choices.
+index. Newly discovered engineering gaps Q-18/Q-19 are recorded there as open.
 
 ## Dashboard
 
 | Phase | Theme | Items | Done | Status |
 |---|---|---|---|---|
 | 0 | Planning baseline | 4 | 4 | **Done** |
-| 1 | Feasibility spikes & decisions | 4 | 1 | Next — spikes |
-| 2 | Scaffold & walking skeleton | 4 | 0 | Planned |
-| 3 | Storage engine core | 7 | 0 | Planned — gated by Phase 1 |
-| 4 | Main block interface & crafting | 4 | 0 | Planned |
-| 5 | Records, commands & copying | 4 | 0 | Planned |
-| 6 | I/O block (sole automation gateway) | 6 | 0 | Planned — after main block verified |
-| 7 | Extender block | 4 | 0 | Planned — after I/O verified |
+| 1 | Feasibility spikes & decisions | 4 | 2 | In progress — packaging/scale/crash and identity pass; Linux run and real-pipe breadth open |
+| 2 | Scaffold & walking skeleton | 4 | 1 | In progress — build/dev server pass; live client and formal game-test tier gaps |
+| 3 | Storage engine core | 7 | 5 | In progress — core/persistence/lifecycle/measured baseline pass; broader adversarial and block-burst stress open |
+| 4 | Main block interface & crafting | 4 | 0 | Implemented; protocol/live UI/batch/race acceptance tests open |
+| 5 | Records, commands & copying | 4 | 0 | Implemented; admin and copy-burst acceptance tests open |
+| 6 | I/O block (sole automation gateway) | 6 | 1 | In progress — selector model passes unit tests; live pipe/stress/hardening open |
+| 7 | Extender block | 4 | 0 | Implemented; full topology/chunk-transition/scale tests open |
 | 8 | Hardening, scale & release | 5 | 0 | Planned |
-| — | **Total** | **42** | **5** | |
+| — | **Total** | **42** | **13** | |
 
 Effort: **S** ≤ 1 h · **M** ≈ half a day · **L** ≥ 1 day (rough planning estimates; spikes are
 research, not commitments).
@@ -104,7 +104,7 @@ I/O milestone. Full engine work waits for SPD-01. Remaining unknowns in this pha
 engineering measurements, not decisions waiting for the maintainer.
 
 ### SPD-01 · Storage-engine spike: SQLite packaging, crash and scale — **L**
-- [ ] **Status** — todo
+- [ ] **Status** — todo (Windows real-jar, scale, crash and packaging pass; Linux execution still unverified)
 
 The maintainer accepted embedded SQLite WAL (ADR-005) subject to this spike proving it is
 practical inside a mod. Build the smallest possible NeoForge 1.21.1 or plain-JVM harness that
@@ -124,8 +124,14 @@ creation, key dictionary + entry rows, and 64-bit boundary writes.
 that works in the real mod environment. "Works in a plain main method with an unbundled jar"
 is not enough.
 
+Evidence (2026-12): built jar bundles sqlite-jdbc 3.55.0.0 and started a real installed
+NeoForge server on Windows with only the jar in `mods/`; 10k/100k/1M small-key and 100k
+large-key measurements plus force-kill recovery are in [`PERFORMANCE.md`](PERFORMANCE.md).
+Linux native execution was unavailable (Q-19), so this row remains open for cross-platform
+acceptance despite the Windows go result.
+
 ### SPD-02 · Item identity round-trip spike — **M**
-- [ ] **Status** — todo
+- [x] **Status** — done (2026-12: embedded-server identity corpus green)
 
 Verify canonical encoding of ItemStacks in 1.21.1 with count excluded: plain items, damage,
 enchantments in different orders, custom names, written books, potions, containers with
@@ -136,6 +142,10 @@ are handled. Update ADR-008 with what is actually guaranteed.
 
 **Acceptance:** a round-trip and canonicality test set that includes failure/opaque cases, or a
 written finding that changes the identity design.
+
+Evidence (2026-12): `ItemIdentityTest` covers count exclusion, damage, custom name, enchantment
+insertion order, potions, written books, container contents, synthetic modded component and an
+opaque missing-mod key. ADR-008 records the exact canonical byte guarantee.
 
 ### SPD-03 · I/O boundary spike — **M**
 - [ ] **Status** — todo
@@ -176,7 +186,7 @@ explicit decision to defer it past the phase it gates.
 stub of storage. Everything here is proven to build and run before engine work fills it in.
 
 ### SKL-01 · Scaffold the NeoForge 1.21.1 project — **S**
-- [ ] **Status** — todo
+- [x] **Status** — done (2026-12)
 
 Generate the Gradle project with the dedicated scaffolding tool, not by hand. Set mod id
 `simple_infinite_storage`, display name, package, MC 1.21.1, NeoForge pin, ModDevGradle,
@@ -233,7 +243,7 @@ shape in [`PERFORMANCE.md`](PERFORMANCE.md). Longest and most important phase; m
 without Minecraft.
 
 ### ENG-01 · Canonical type keys and compact directory — **L**
-- [ ] **Status** — todo
+- [x] **Status** — done (2026-12; memory gap tracked as Q-18)
 
 Implement the chosen identity encoding from SPD-02, collision-safe lookup (fingerprint plus
 full-key confirmation), on-disk key payload storage, and the bounded in-memory directory with
@@ -246,7 +256,7 @@ no readable external inventory exists.
 entries do not store full payloads in heap; lookup never treats a fingerprint as sufficient.
 
 ### ENG-02 · Operation semantics and 64-bit arithmetic — **M**
-- [ ] **Status** — todo
+- [x] **Status** — done (2026-12)
 
 Implement insert, extract, transfer (including whole-amount bulk transfer as a single count
 change), simulate and compound atomic reservation on signed 64-bit amounts (ADR-009). Refuse
@@ -258,7 +268,7 @@ sequences, including zero, max-stack, Long.MAX_VALUE and overflow boundaries; si
 by real run matches exactly; a bulk transfer's cost does not scale with quantity.
 
 ### ENG-03 · SQLite schema, transactions and group commit — **L**
-- [ ] **Status** — todo
+- [x] **Status** — done (2026-12; crash/strict/schema/back-pressure evidence in PERFORMANCE.md)
 
 Implement the persistence layer per ADR-005/007/023, [`STORAGE-ENGINE.md`](STORAGE-ENGINE.md)
 and the SPD-01 result: versioned schema and forward migrations, global key dictionary, entries
@@ -274,7 +284,7 @@ a partial transaction, duplicate or lost committed data; strict mode loses no co
 operation; a newer schema is refused without modification; bounds hold under a stalled writer.
 
 ### ENG-04 · Record lifecycle: async load, readiness, eviction — **L**
-- [ ] **Status** — todo
+- [x] **Status** — done (2026-12)
 
 Implement record creation, lookup by id and asynchronous loading of the directory, explicit
 loading/ready/unavailable states, eviction of idle or unloaded records and reload on demand.
@@ -299,7 +309,7 @@ operations, no negative/zero residue, no duplicate types). Written alongside ENG
 see red), deterministic with recorded seeds.
 
 ### ENG-06 · Engine scale benchmark and published budgets — **M**
-- [ ] **Status** — todo
+- [x] **Status** — done (2026-12; raw numbers and budgets published; Q-18 memory shortfall recorded)
 
 Run the measurement plan in [`PERFORMANCE.md`](PERFORMANCE.md) against the real engine at the
 agreed scales; record hardware, workload, raw numbers, memory per type, recovery time and
@@ -518,7 +528,7 @@ full, refuse all, max-stack-1 items and target removed mid-transfer; items conse
 hostage beyond the work budget; rate limit honoured; default unlimited still bounded per tick.
 
 ### AUT-04 · Built-in output selectors: single, all, tag, list, composite — **M**
-- [ ] **Status** — todo
+- [x] **Status** — done (2026-12; unit corpus + versioned port JSON round-trip)
 
 Implement the first-version selector model accepted in Q-16/ADR-022: single exact stored type
 (components included); all stored types; by live item tag; by explicit item/tag/type list with

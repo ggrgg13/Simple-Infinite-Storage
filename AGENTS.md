@@ -1,7 +1,8 @@
 # AGENTS.md
 
 Guidance for contributors and automated agents. Read before touching anything. The project is
-still at the end of its planning phase: no Gradle project, Java source or tests exist yet.
+implemented and under active verification and hardening; see `docs/ROADMAP.md` for evidence
+behind each checked item and the remaining gaps.
 
 ## Project
 
@@ -59,23 +60,31 @@ commit generated output, dev runs, database files or a broken build. Do not push
 
 ## Current state and toolchain
 
-Planning is complete; no open questions remain. Nothing is implemented yet.
-Start implementation from [`ROADMAP.md`](docs/ROADMAP.md) in phase order; do not skip acceptance
-criteria or the main-block-verified gate before I/O or Extender work.
+The storage engine, main block terminal/crafting, administration commands and copying recipe,
+I/O port with built-in selectors, and Extender structure logic are implemented. The JUnit and
+embedded-server integration suite is green. Remaining work is mainly verification breadth,
+observability/failure UX, documentation rehearsal, and the open engineering gaps tracked in
+`docs/OPEN-QUESTIONS.md` (directory memory target, Linux real-jar run, live client checklist,
+third-party pipe compatibility). Do not treat unchecked roadmap items as delivered.
 
-When the project is scaffolded, use the dedicated scaffolding tool, then build through
-`mc_gradle`/the committed wrapper — never a system Gradle. First build runs the NeoForm
-decompile and may look silent for a long time; it is not a hang. Pin at scaffold time and
-record the final values:
+Build/test through `mc_gradle`/the committed wrapper — never a system Gradle. `build` also runs
+tests; `runData` regenerates `src/generated/resources`; `engineBench` runs the standalone
+benchmark (`-PbenchArgs='build/engineBench 10000:128'`). First build runs NeoForm and may look
+silent; it is not a hang. Final values:
 
 | Component | Planned |
 |---|---|
 | Minecraft / NeoForge | 1.21.1 / 21.1.249 |
 | ModDevGradle | `net.neoforged.moddev` 2.0.144 |
-| Gradle wrapper / Java | 9.2.1 / 21 |
+| Gradle wrapper / Java | 9.2.1 / 21 (JDK 21.0.10 used for verification) |
 | Metadata | `neoforge.mods.toml`, explicitly declaring `modLoader="javafml"` and `loaderVersion` (required on 1.21.1) |
+| SQLite | `org.xerial:sqlite-jdbc:3.55.0.0`, `jarJar` bundles it (release jar ~12.6 MB) |
 
 Do not upgrade wrapper, plugin or loader as a side effect; version moves are roadmap items.
+For 1.21.1 dev runs, non-mod libraries need `additionalRuntimeClasspath`; ModDevGradle creates
+that configuration during `neoForge {}` evaluation, so add its dependencies after that block.
+Test runtime uses NeoForge's `unitTest` support and `EphemeralTestServerProvider`; the latter
+has no levels by default, so real-level integration tests explicitly trigger `loadLevel` once.
 
 ## Non-negotiable project rules
 

@@ -1,0 +1,509 @@
+package com.ggrgg.simpleinfinistorage.io;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
+
+import com.ggrgg.simpleinfinistorage.block.ExtenderBlock;
+import com.ggrgg.simpleinfinistorage.block.MainStorageBlock;
+import com.ggrgg.simpleinfinistorage.block.MainStorageBlockEntity;
+import com.ggrgg.simpleinfinistorage.config.ModConfig;
+import com.ggrgg.simpleinfinistorage.item.BoundStacks;
+import com.ggrgg.simpleinfinistorage.item.ItemKeyCodec;
+import com.ggrgg.simpleinfinistorage.registry.ModBlocks;
+import com.ggrgg.simpleinfinistorage.registry.ModComponents;
+import com.ggrgg.simpleinfinistorage.runtime.StorageService;
+import com.ggrgg.simpleinfinistorage.storage.AmountResult;
+import com.ggrgg.simpleinfinistorage.storage.CanonicalKey;
+import com.ggrgg.simpleinfinistorage.storage.IoPortSettings;
+import com.ggrgg.simpleinfinistorage.storage.OperationStatus;
+import com.ggrgg.simpleinfinistorage.storage.RecordId;
+import com.ggrgg.simpleinfinistorage.storage.SelectorNode;
+import com.ggrgg.simpleinfinistorage.storage.StorageEngine;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.block.entity.HopperBlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.common.util.FakePlayerFactory;
+import net.neoforged.neoforge.items.IItemHandler;
+import net.neoforged.testframework.junit.EphemeralTestServerProvider;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+
+@ExtendWith(EphemeralTestServerProvider.class)
+@SuppressWarnings("deprecation")
+class GameFeaturesTest {
+    private static final java.util.concurrent.atomic.AtomicBoolean LEVEL_INITIALIZED =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
+    private static <T> T onServer(MinecraftServer server, Supplier<T> action) throws Exception {
+        return onServerChecked(server, action::get);
+    }
+
+    private static void runOnServer(MinecraftServer server, Runnable action) throws Exception {
+        onServer(server, () -> {
+            action.run();
+            return null;
+        });
+    }
+
+    private static <T> T onServerChecked(MinecraftServer server, java.util.concurrent.Callable<T> action) throws Exception {
+        CompletableFuture<T> future = new CompletableFuture<>();
+        server.execute(() -> {
+            try {
+                ensureLevel(server);
+                future.complete(action.call());
+            } catch (Throwable t) {
+                future.completeExceptionally(t);
+            }
+        });
+        return future.get(15, TimeUnit.SECONDS);
+    }
+
+    /**
+     * NeoForge's JUnit-only ephemeral server skips level creation for speed. These integration
+     * checks need a real ServerLevel, so trigger the protected vanilla loadLevel once on its thread.
+     */
+    private static void ensureLevel(MinecraftServer server) throws Exception {
+        if (server.overworld() != null) {
+            return;
+        }
+        synchronized (LEVEL_INITIALIZED) {
+            if (server.overworld() != null) {
+                return;
+            }
+            java.lang.reflect.Method loadLevel = net.minecraft.server.MinecraftServer.class
+                    .getDeclaredMethod("loadLevel");
+            loadLevel.setAccessible(true);
+            loadLevel.invoke(server);
+            LEVEL_INITIALIZED.set(true);
+        }
+    }
+
+    private static void await(MinecraftServer server, String what, BooleanSupplier condition) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
+        while (System.nanoTime() < deadline) {
+            if (onServerChecked(server, condition::getAsBoolean)) {
+                return;
+            }
+            Thread.sleep(20L);
+        }
+        throw new AssertionError("timed out waiting for " + what);
+    }
+
+    private static ServerLevel overworld(MinecraftServer server) {
+        return server.overworld();
+    }
+
+    private static RecordId placeMain(ServerLevel level, BlockPos pos) throws Exception {
+        RecordId id = StorageService.current().allocateRecord();
+        assertNotNull(id);
+        level.setBlockAndUpdate(pos, ModBlocks.STORAGE_BLOCK.get().defaultBlockState());
+        MainStorageBlockEntity be = (MainStorageBlockEntity) level.getBlockEntity(pos);
+        assertNotNull(be);
+        be.bind(id);
+        StorageService.current().bindBlock(StorageService.refOf(level, pos), id);
+        return id;
+    }
+
+    private static CanonicalKey key(ItemStack stack, MinecraftServer server) {
+        return ItemKeyCodec.encode(stack, server.registryAccess());
+    }
+
+    @Test
+    void freshPlacementAllocatesOnceAndBoundPlacementObeysCopySwitch(MinecraftServer server) throws Exception {
+        BlockPos base = new BlockPos(24, 110, 24);
+        RecordId freshId = onServerChecked(server, () -> {
+            ServerLevel level = overworld(server);
+            level.getChunkAt(base);
+            for (BlockPos p : List.of(base, base.east(), base.west(), base.north())) {
+                level.setBlockAndUpdate(p, Blocks.AIR.defaultBlockState());
+                level.setBlockAndUpdate(p.below(), Blocks.STONE.defaultBlockState());
+            }
+            FakePlayer player = FakePlayerFactory.getMinecraft(level);
+            ItemStack fresh = BoundStacks.storage(null);
+            assertNull(fresh.get(ModComponents.RECORD_ID.get()));
+            player.setItemInHand(InteractionHand.MAIN_HAND, fresh);
+            BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(base.below()), Direction.UP, base.below(), false);
+            InteractionResult result = ((BlockItem) ModBlocks.STORAGE_ITEM.get())
+                    .place(new BlockPlaceContext(level, player, InteractionHand.MAIN_HAND, fresh, hit));
+            assertTrue(result.consumesAction(), "fresh block placement failed: " + result);
+            MainStorageBlockEntity be = (MainStorageBlockEntity) level.getBlockEntity(base);
+            assertNotNull(be);
+            assertNotNull(be.recordId());
+            // Survival consumed the stack and the still-held creative-style stack must not stay bound.
+            assertTrue(fresh.isEmpty() || fresh.get(ModComponents.RECORD_ID.get()) == null);
+            StorageEngine engine = StorageService.current().engine();
+            assertNotNull(engine);
+            return be.recordId();
+        });
+        assertNotNull(freshId);
+        await(server, "fresh record ready", () -> {
+            StorageService service = StorageService.current();
+            return service != null && service.engine().loadRecord(freshId) == StorageEngine.State.READY;
+        });
+
+        boolean wasCopying = ModConfig.COPYING_ENABLED.get();
+        try {
+            runOnServer(server, () -> {
+                ServerLevel level = overworld(server);
+                FakePlayer player = FakePlayerFactory.getMinecraft(level);
+                // Bound placement with copying enabled (default): second active block, same record.
+                ItemStack bound = BoundStacks.storage(freshId);
+                bound.setCount(2);
+                player.setItemInHand(InteractionHand.MAIN_HAND, bound.copy());
+                ItemStack inHand = player.getItemInHand(InteractionHand.MAIN_HAND);
+                BlockPos east = base.east();
+                BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(east.below()), Direction.UP, east.below(), false);
+                InteractionResult allowed = ((BlockItem) ModBlocks.STORAGE_ITEM.get())
+                        .place(new BlockPlaceContext(level, player, InteractionHand.MAIN_HAND, inHand, hit));
+                assertTrue(allowed.consumesAction(), "copy placement should succeed while enabled");
+                assertEquals(freshId, ((MainStorageBlockEntity) level.getBlockEntity(east)).recordId());
+                assertTrue(StorageService.current().configCopyingEnabled());
+                assertEquals(2, StorageService.current().activeBindingCount(freshId));
+                // Creative pick-block returns the same id only while copying is enabled.
+                ItemStack picked = ((net.neoforged.neoforge.common.extensions.IBlockExtension) ModBlocks.STORAGE_BLOCK.get())
+                        .getCloneItemStack(level.getBlockState(base),
+                                new BlockHitResult(Vec3.atCenterOf(base), Direction.UP, base, false), level, base, player);
+                assertEquals(freshId, picked.get(ModComponents.RECORD_ID.get()));
+            });
+
+            ModConfig.COPYING_ENABLED.set(false);
+            runOnServer(server, () -> {
+                ServerLevel level = overworld(server);
+                FakePlayer player = FakePlayerFactory.getMinecraft(level);
+                ItemStack bound = BoundStacks.storage(freshId);
+                player.setItemInHand(InteractionHand.MAIN_HAND, bound);
+                BlockPos west = base.west();
+                BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(west.below()), Direction.UP, west.below(), false);
+                InteractionResult refused = ((BlockItem) ModBlocks.STORAGE_ITEM.get())
+                        .place(new BlockPlaceContext(level, player, InteractionHand.MAIN_HAND, bound, hit));
+                assertFalse(refused.consumesAction(), "second active binding must be refused with copying off");
+                assertEquals(Blocks.AIR, level.getBlockState(west).getBlock());
+                assertEquals(1, bound.getCount());
+                assertEquals(freshId, bound.get(ModComponents.RECORD_ID.get()));
+                ItemStack picked = ((net.neoforged.neoforge.common.extensions.IBlockExtension) ModBlocks.STORAGE_BLOCK.get())
+                        .getCloneItemStack(level.getBlockState(base),
+                                new BlockHitResult(Vec3.atCenterOf(base), Direction.UP, base, false), level, base, player);
+                assertTrue(picked.isEmpty());
+                // Existing copies keep working; disabling copying never splits or removes data.
+                assertEquals(2, StorageService.current().activeBindingCount(freshId));
+                // A fresh unbound block still places normally with copying off and creates a new id.
+                ItemStack fresh = BoundStacks.storage(null);
+                player.setItemInHand(InteractionHand.MAIN_HAND, fresh);
+                BlockPos north = base.north();
+                BlockHitResult freshHit = new BlockHitResult(Vec3.atCenterOf(north.below()), Direction.UP, north.below(), false);
+                InteractionResult placed = ((BlockItem) ModBlocks.STORAGE_ITEM.get())
+                        .place(new BlockPlaceContext(level, player, InteractionHand.MAIN_HAND, fresh, freshHit));
+                assertTrue(placed.consumesAction());
+                RecordId other = ((MainStorageBlockEntity) level.getBlockEntity(north)).recordId();
+                assertNotNull(other);
+                assertFalse(freshId.equals(other));
+            });
+            // Survival copy recipe: fresh + bound -> two bound, never matches two fresh or two bound.
+            runOnServer(server, () -> {
+                var fresh = BoundStacks.storage(null);
+                var bound = BoundStacks.storage(freshId);
+                var recipe = new com.ggrgg.simpleinfinistorage.item.crafting.StorageCopyRecipe(
+                        net.minecraft.world.item.crafting.CraftingBookCategory.MISC);
+                var mixed = net.minecraft.world.item.crafting.CraftingInput.of(3, 3, List.of(fresh, ItemStack.EMPTY,
+                        bound, ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY));
+                assertFalse(recipe.matches(mixed, null));
+                ModConfig.COPYING_ENABLED.set(true);
+                assertTrue(recipe.matches(mixed, null));
+                ItemStack result = recipe.assemble(mixed, server.registryAccess());
+                assertEquals(2, result.getCount());
+                assertEquals(freshId, result.get(ModComponents.RECORD_ID.get()));
+                var twoFresh = net.minecraft.world.item.crafting.CraftingInput.of(3, 3, List.of(
+                        BoundStacks.storage(null), BoundStacks.storage(null), ItemStack.EMPTY, ItemStack.EMPTY,
+                        ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY));
+                assertFalse(recipe.matches(twoFresh, null));
+                var twoBound = net.minecraft.world.item.crafting.CraftingInput.of(3, 3, List.of(
+                        BoundStacks.storage(freshId), BoundStacks.storage(freshId), ItemStack.EMPTY, ItemStack.EMPTY,
+                        ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY));
+                assertFalse(recipe.matches(twoBound, null));
+            });
+        } finally {
+            ModConfig.COPYING_ENABLED.set(wasCopying);
+        }
+    }
+
+    @Test
+    void blockEntityNbtIsFixedBindingAndDropCarriesId(MinecraftServer server) throws Exception {
+        BlockPos pos = new BlockPos(36, 110, 36);
+        runOnServer(server, () -> {
+            ServerLevel level = overworld(server);
+            level.getChunkAt(pos);
+            level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+            RecordId id = null;
+            try {
+                id = placeMain(level, pos);
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+            StorageEngine engine = StorageService.current().engine();
+            CanonicalKey key = key(new ItemStack(Items.DIAMOND, 64), server);
+            assertTrue(engine.insert(id, key, 1000L).ok());
+            MainStorageBlockEntity be = (MainStorageBlockEntity) level.getBlockEntity(pos);
+            var tag = be.saveWithFullMetadata(server.registryAccess());
+            assertEquals(16, tag.getByteArray("RecordId").length);
+            assertFalse(tag.contains("Items"));
+            assertFalse(tag.contains("amounts"));
+            assertTrue(tag.getAllKeys().size() <= 6, "unexpected block entity payload keys " + tag.getAllKeys());
+            // Survival-style break path.
+            FakePlayer player = FakePlayerFactory.getMinecraft(level);
+            BlockState state = level.getBlockState(pos);
+            MainStorageBlock block = (MainStorageBlock) state.getBlock();
+            block.playerWillDestroy(level, pos, state, player);
+            assertTrue(level.removeBlock(pos, false));
+            block.playerDestroy(level, player, pos, state, be, new ItemStack(Items.IRON_PICKAXE));
+            List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(2.0));
+            boolean found = false;
+            for (ItemEntity drop : drops) {
+                if (drop.getItem().is(ModBlocks.STORAGE_ITEM.get()) && id.equals(drop.getItem().get(ModComponents.RECORD_ID.get()))) {
+                    found = true;
+                }
+            }
+            assertTrue(found, "bound block item was not dropped");
+            assertEquals(OperationStatus.OK, engine.getAmount(id, key).status());
+            assertEquals(1000L, engine.getAmount(id, key).amount());
+            assertEquals(0, StorageService.current().activeBindingCount(id));
+        });
+    }
+
+    @Test
+    void hopperPushesIntoInsertOnlyPortAndOutputFillsChestConservatively(MinecraftServer server) throws Exception {
+        BlockPos mainPos = new BlockPos(60, 110, 60);
+        BlockPos ioPos = mainPos.east();
+        BlockPos hopperPos = ioPos.above();
+        BlockPos chestPos = ioPos.east();
+        RecordId id = onServerChecked(server, () -> {
+            ServerLevel level = overworld(server);
+            level.getChunkAt(mainPos);
+            for (int dx = -1; dx <= 4; dx++) {
+                for (int dy = -1; dy <= 2; dy++) {
+                    level.setBlockAndUpdate(mainPos.offset(dx, dy, 0), Blocks.AIR.defaultBlockState());
+                }
+            }
+            RecordId record = placeMain(level, mainPos);
+            level.setBlockAndUpdate(ioPos, ModBlocks.IO_BLOCK.get().defaultBlockState());
+            level.setBlockAndUpdate(hopperPos, Blocks.HOPPER.defaultBlockState());
+            HopperBlockEntity hopper = (HopperBlockEntity) level.getBlockEntity(hopperPos);
+            hopper.setItem(0, new ItemStack(Items.IRON_INGOT, 16));
+            hopper.setChanged();
+            return record;
+        });
+        IoBlockEntity io = onServerChecked(server, () -> (IoBlockEntity) overworld(server).getBlockEntity(ioPos));
+        await(server, "I/O settings loaded", () -> io.runtime() != null && io.runtime().settingsLoaded);
+        // Pump the real vanilla hopper tick until it has offered everything.
+        for (int i = 0; i < 40; i++) {
+            boolean done = onServerChecked(server, () -> {
+                ServerLevel level = overworld(server);
+                BlockState hopperState = level.getBlockState(hopperPos);
+                HopperBlockEntity hopper = (HopperBlockEntity) level.getBlockEntity(hopperPos);
+                if (hopper.isEmpty()) {
+                    return true;
+                }
+                hopper.setCooldown(0);
+                HopperBlockEntity.pushItemsTick(level, hopperPos, hopperState, hopper);
+                return hopper.isEmpty();
+            });
+            if (done) {
+                break;
+            }
+            Thread.sleep(25L);
+        }
+        CanonicalKey iron = onServerChecked(server, () -> key(new ItemStack(Items.IRON_INGOT), server));
+        await(server, "hopper pushed iron into storage", () -> {
+            StorageService service = StorageService.current();
+            return service != null && service.engine().stateOf(id) == StorageEngine.State.READY
+                    && service.engine().getAmount(id, iron).amount() == 16L;
+        });
+        // The handler never exposes or extracts stored contents.
+        runOnServer(server, () -> {
+            ServerLevel level = overworld(server);
+            IItemHandler handler = level.getCapability(Capabilities.ItemHandler.BLOCK, ioPos, Direction.DOWN);
+            assertNotNull(handler);
+            assertEquals(1, handler.getSlots());
+            assertTrue(handler.getStackInSlot(0).isEmpty());
+            assertTrue(handler.extractItem(0, 64, false).isEmpty());
+            assertTrue(level.getCapability(Capabilities.ItemHandler.BLOCK, mainPos, Direction.UP) == null);
+            assertTrue(level.getCapability(Capabilities.ItemHandler.BLOCK, ioPos, Direction.UP) != null);
+        });
+        // Rate-limited partial acceptance returns the unaccepted part and never deletes it.
+        await(server, "configured finite input rate", () -> {
+            IoPortSettings settings = new IoPortSettings();
+            settings.inputEnabled = true;
+            settings.inputSpeed = 5L;
+            io.runtime().applySettings(settings);
+            return io.runtime().settingsLoaded;
+        });
+        int accepted = onServerChecked(server, () -> {
+            ServerLevel level = overworld(server);
+            IItemHandler handler = level.getCapability(Capabilities.ItemHandler.BLOCK, ioPos, Direction.UP);
+            ItemStack remainder = handler.insertItem(0, new ItemStack(Items.GOLD_INGOT, 16), false);
+            return 16 - remainder.getCount();
+        });
+        assertTrue(accepted >= 0 && accepted <= 5, "finite rate accepted " + accepted);
+        CanonicalKey gold = onServerChecked(server, () -> key(new ItemStack(Items.GOLD_INGOT), server));
+        assertEquals(accepted, onServerChecked(server, () -> StorageService.current().engine().getAmount(id, gold).amount()));
+        if (accepted < 5) {
+            Thread.sleep(100L);
+            accepted = onServerChecked(server, () -> {
+                IItemHandler handler = overworld(server).getCapability(Capabilities.ItemHandler.BLOCK, ioPos, Direction.UP);
+                ItemStack remainder = handler.insertItem(0, new ItemStack(Items.GOLD_INGOT, 16), false);
+                return 16 - remainder.getCount();
+            });
+        }
+        final int firstAccepted = accepted;
+        assertTrue(firstAccepted <= 5);
+        // Now enable active output of all stored types into a chest on the configured face.
+        runOnServer(server, () -> {
+            ServerLevel level = overworld(server);
+            level.setBlockAndUpdate(chestPos, Blocks.CHEST.defaultBlockState());
+            IoPortSettings settings = new IoPortSettings();
+            settings.inputEnabled = true;
+            settings.outputEnabled = true;
+            settings.outputSpeed = -1L;
+            settings.targetFace = "east";
+            settings.selector = SelectorNode.all();
+            io.runtime().applySettings(settings);
+        });
+        await(server, "iron delivered to chest", () -> {
+            ServerLevel level = overworld(server);
+            if (!(level.getBlockEntity(chestPos) instanceof ChestBlockEntity chest)) {
+                return false;
+            }
+            long inChest = 0;
+            for (int i = 0; i < chest.getContainerSize(); i++) {
+                ItemStack stack = chest.getItem(i);
+                if (stack.is(Items.IRON_INGOT)) {
+                    inChest += stack.getCount();
+                }
+            }
+            long stored = StorageService.current().engine().getAmount(id, iron).amount();
+            return inChest + stored == 16L && inChest > 0L;
+        });
+        // Fill every chest slot with a foreign item so iron is refused: storage must not change.
+        long beforeRefusal = onServerChecked(server, () -> {
+            ServerLevel level = overworld(server);
+            ChestBlockEntity chest = (ChestBlockEntity) level.getBlockEntity(chestPos);
+            for (int i = 0; i < chest.getContainerSize(); i++) {
+                chest.setItem(i, new ItemStack(Items.DIRT, 64));
+            }
+            chest.setChanged();
+            // Put a small fresh amount of iron in storage while the target is full, then select
+            // only that type. The active output loop must leave every unit in storage.
+            StorageService.current().engine().insert(id, iron, 7L);
+            IoPortSettings settings = new IoPortSettings();
+            settings.outputEnabled = true;
+            settings.outputSpeed = -1L;
+            settings.targetFace = "east";
+            long remainingIron = StorageService.current().engine().getAmount(id, iron).amount();
+            long ironKeyId = StorageService.current().engine().snapshotTypes(id).stream()
+                    .filter(v -> v.itemId().equals("minecraft:iron_ingot")).findFirst().orElseThrow().keyId();
+            settings.selector = SelectorNode.type(ironKeyId);
+            io.runtime().applySettings(settings);
+            return remainingIron;
+        });
+        Thread.sleep(600L);
+        long afterRefusal = onServerChecked(server, () -> StorageService.current().engine().getAmount(id, iron).amount());
+        assertEquals(beforeRefusal, afterRefusal, "full chest must not consume stored iron");
+    }
+
+    @Test
+    void extenderUsesExactlyOneLoadedMainAndConflictsNeverDisableMains(MinecraftServer server) throws Exception {
+        BlockPos first = new BlockPos(80, 110, 80);
+        BlockPos ext = first.east();
+        BlockPos second = ext.east();
+        runOnServer(server, () -> {
+            ServerLevel level = overworld(server);
+            level.getChunkAt(first);
+            for (int dx = -1; dx <= 4; dx++) {
+                for (int dy = -1; dy <= 1; dy++) {
+                    level.setBlockAndUpdate(first.offset(dx, dy, 0), Blocks.AIR.defaultBlockState());
+                }
+            }
+            RecordId a;
+            RecordId b;
+            try {
+                a = placeMain(level, first);
+                level.setBlockAndUpdate(ext, ModBlocks.EXTENDER_BLOCK.get().defaultBlockState());
+                var structures = StorageService.current().structures();
+                var onlyFirst = structures.resolveExtender(level, ext);
+                assertTrue(onlyFirst.valid());
+                assertEquals(first, onlyFirst.mainPos());
+                assertEquals(a, onlyFirst.recordId());
+                b = placeMain(level, second);
+                structures.invalidate(level.dimension());
+                assertFalse(structures.resolveExtender(level, ext).valid(), "two loaded mains invalidate Extenders");
+                // Main blocks remain independently usable during conflict.
+                assertEquals(a, ((MainStorageBlockEntity) level.getBlockEntity(first)).recordId());
+                assertEquals(b, ((MainStorageBlockEntity) level.getBlockEntity(second)).recordId());
+                // I/O touching the conflicting Extender is inert; I/O touching a main directly is valid.
+                BlockPos ioOnExt = ext.north();
+                level.setBlockAndUpdate(ioOnExt, Blocks.AIR.defaultBlockState());
+                level.setBlockAndUpdate(first.north(), Blocks.AIR.defaultBlockState());
+                assertEquals(com.ggrgg.simpleinfinistorage.runtime.structure.StructureService.Attachment.Status.INVALID,
+                        structures.resolveAttachment(level, ioOnExt).status(),
+                        "I/O attached through a conflicted Extender is inert");
+                var directMain = structures.resolveAttachment(level, first.north());
+                assertEquals(com.ggrgg.simpleinfinistorage.runtime.structure.StructureService.Attachment.Status.VALID,
+                        directMain.status());
+                assertEquals(a, directMain.recordId());
+                // Remove the first main: unique loaded main becomes the second.
+                level.removeBlock(first, false);
+                structures.invalidate(level.dimension());
+                var onlySecond = structures.resolveExtender(level, ext);
+                assertTrue(onlySecond.valid());
+                assertEquals(second, onlySecond.mainPos());
+                assertEquals(b, onlySecond.recordId());
+                // Restore first and remove second: Extender proxies first again.
+                level.setBlockAndUpdate(first, ModBlocks.STORAGE_BLOCK.get().defaultBlockState());
+                ((MainStorageBlockEntity) level.getBlockEntity(first)).bind(a);
+                level.removeBlock(second, false);
+                structures.invalidate(level.dimension());
+                var backToFirst = structures.resolveExtender(level, ext);
+                assertTrue(backToFirst.valid());
+                assertEquals(first, backToFirst.mainPos());
+                assertEquals(a, backToFirst.recordId());
+                // Removing all mains leaves Extender dormant and records untouched.
+                level.removeBlock(first, false);
+                structures.invalidate(level.dimension());
+                assertFalse(structures.resolveExtender(level, ext).valid());
+                StorageEngine engine = StorageService.current().engine();
+                assertTrue(engine.stateOf(a) == StorageEngine.State.READY);
+                assertTrue(engine.stateOf(b) == StorageEngine.State.READY);
+                assertEquals(0, engine.typeCount(b));
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+    }
+}

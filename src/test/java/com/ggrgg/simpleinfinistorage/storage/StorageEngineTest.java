@@ -299,4 +299,25 @@ class StorageEngineTest {
             assertEquals(0L, engine.getAmount(empty, key("x")).amount());
         }
     }
+
+    @Test
+    void idleEvictionDropsDirectoryAndReloadPreservesExactContents() throws Exception {
+        try (StorageEngine engine = open("evict", false)) {
+            RecordId id = RecordId.random();
+            assertTrue(engine.createRecord(id));
+            CanonicalKey key = key("evict-me");
+            assertEquals(500L, engine.insert(id, key, 500L).accepted());
+            engine.flush(5000L);
+            engine.drainCallbacks();
+            assertEquals(1, engine.evictIdle(0L));
+            assertEquals(StorageEngine.State.LOADING, engine.stateOf(id));
+            // Not loaded is distinct from empty; a fresh load restores the exact amount.
+            awaitReady(engine, id);
+            assertEquals(500L, awaitRead(engine, id, key).amount());
+            AmountResult partial = engine.extract(id, key, 200L, false);
+            assertEquals(200L, partial.amount());
+            assertEquals(300L, partial.resultingAmount());
+            engine.flush(5000L);
+        }
+    }
 }

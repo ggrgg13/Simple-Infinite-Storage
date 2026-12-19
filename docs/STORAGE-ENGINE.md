@@ -1,10 +1,12 @@
 # Storage engine data structures
 
-> **Status: accepted logical baseline at planning freeze (ADR-023), not an SQL schema.** It records *what* is
-> stored, *how it is grouped and reached*, and why. Exact table DDL, page sizes, statements and
-> Java structures belong to implementation once the maintainer has agreed the shape and the
-> storage-engine spike has measured it. Updated after the second design review: output is now
-> driven only by our I/O block, so no external mod enumerates stored contents.
+> **Status: accepted logical baseline (ADR-023), now implemented.** This records *what* is
+> stored, *how it is grouped and reached*, and why; exact DDL, page sizes and Java structures
+> live in code. Implementation amendments (durable key ids retained for selectors, read-only
+> reader connection, tick/Save flush, measured directory memory) are in ADR-024 and
+> [`PERFORMANCE.md`](PERFORMANCE.md); the ~200 byte/type measured constant versus the planning
+> "tens of bytes" note is open as Q-18. Output remains driven only by our I/O block; no external
+> mod enumerates stored contents.
 
 ## What the storage layer has to hold
 

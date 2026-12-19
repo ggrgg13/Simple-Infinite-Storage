@@ -86,6 +86,13 @@ final class PersistenceWorker implements AutoCloseable {
             statement.execute("PRAGMA temp_store=MEMORY");
             statement.execute("PRAGMA wal_autocheckpoint=1000");
         }
+        try (Statement statement = connection.createStatement();
+             ResultSet check = statement.executeQuery("PRAGMA quick_check")) {
+            if (!check.next() || !"ok".equalsIgnoreCase(check.getString(1))) {
+                throw new SQLException("SQLite quick_check failed: "
+                        + (check.isClosed() ? "no result" : check.getString(1)));
+            }
+        }
         connection.setAutoCommit(false);
         try {
             try (Statement statement = connection.createStatement()) {

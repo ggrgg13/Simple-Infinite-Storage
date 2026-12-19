@@ -10,13 +10,15 @@ limits, measurements, plans and the history of decisions.
 
 ## Status
 
-**Planning is complete (planning freeze); implementation has not started.** There is no Gradle
-project, Java source, build or test yet. All design questions raised in the architecture
-reviews are resolved and indexed in [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md); the decisions
-are accepted in [`DECISIONS.md`](DECISIONS.md). Roadmap items marked done record planning work
-only. Remaining unknowns are engineering measurements listed in the roadmap (SQLite packaging
-and scale, identity encoding, insert-only compatibility, measured budgets), not unanswered
-maintainer choices. Start implementation at Phase 1 of [`ROADMAP.md`](ROADMAP.md).
+**Implemented, under verification and hardening (2026-12).** The NeoForge 1.21.1 project,
+storage engine, main block terminal and ghost crafting protocol, commands/copying, I/O port
+with built-in selectors, and Extender structure logic exist under `src/`. Unit and
+embedded-server integration tests pass; the release jar bundles SQLite and started a real
+installed NeoForge server on Windows. Thirteen of 42 roadmap items are checked; unchecked items
+are not claimed delivered. New engineering gaps are Q-18 (measured directory memory above the
+planning target) and Q-19 (Linux real-jar run, live client checklist, real pipe mod) in
+[`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md). Start reading progress and acceptance evidence in
+[`ROADMAP.md`](ROADMAP.md), then measured results in [`PERFORMANCE.md`](PERFORMANCE.md).
 
 ## Contents
 
@@ -26,8 +28,8 @@ maintainer choices. Start implementation at Phase 1 of [`ROADMAP.md`](ROADMAP.md
 | [`DECISIONS.md`](DECISIONS.md) | Decision log (ADR-nnn): accepted requirements and proposed technical decisions, with context, consequences and rejected alternatives | Before reopening a settled question; before changing direction |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Proposed system shape: main storage block, the dedicated I/O block, Extender structures, data model, persistence and failure behaviour, crafting and record lifecycle | Before designing or reviewing any part of the mod |
 | [`STORAGE-ENGINE.md`](STORAGE-ENGINE.md) | Proposed logical database tables, key dictionary, entries, compact in-memory directory, selector access paths, rapid crafting/placing analysis and deletion/garbage collection | Before designing storage, persistence, I/O selectors or benchmarking scale |
-| [`PERFORMANCE.md`](PERFORMANCE.md) | Scaling axes, expected cost of each path, memory model, chunk-ban reasoning and the measurement plan. Targets only — no measurements yet | Before adding a hot path or claiming a performance property |
-| [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md) | Choices waiting for the maintainer, each with a recommended default and alternatives | Before implementing anything a question gates |
+| [`PERFORMANCE.md`](PERFORMANCE.md) | Scaling axes, expected cost of each path, memory model, chunk-ban reasoning and measured engine results with budgets/limits | Before adding a hot path or claiming a performance property |
+| [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md) | Resolved planning-question index plus newly discovered open engineering gaps Q-18/Q-19 | Before reopening a design choice or claiming the memory/verification gaps are closed |
 | [`REFERENCES.md`](REFERENCES.md) | Upstream mods cloned for study, pinned commits, verified source findings, and what we borrow or deliberately reject | Before citing AE2/RS behaviour or reopening the persistence design |
 | [`../AGENTS.md`](../AGENTS.md) | Conventions for contributors and agents: how to communicate with the maintainer, evidence rules, requirements and documentation duties | Before touching anything |
 

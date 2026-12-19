@@ -39,4 +39,11 @@ recommended default, then resolved into this table.
   maintainer: SQLite packaging and throughput (SPD-01), identity encoding (SPD-02), insert-only
   handler behaviour with real pipes (SPD-03), output tick budget and scale numbers (ENG-06,
   AUT-06, HRD-01). Results are recorded in `PERFORMANCE.md`; if a result contradicts a baseline,
-  it becomes a new decision entry rather than a silent change.
+it becomes a new decision entry rather than a silent change.
+
+## Open after first implementation (2026-12)
+
+| Question | Finding | Proposed next step |
+|---|---|---|
+| Q-18 directory memory target | The measured 1M-type loaded directory is ~200.8 bytes/type (191.5 MiB incl. JVM/library baseline, 273 MiB disk for 128-byte keys). This is compact enough for a practical 1M-type record but above the planning note "roughly tens of bytes/type". Full key payloads and decoded stacks are not kept per entry; hot key bytes are capped at 4096. | Recommended: accept and document the measured ~1M-type supported scale for this version, then optimise the directory to primitive parallel arrays or a disk-backed index as a performance task if >1M or tighter heap is required. Not silently claimed solved; ENG-06 reports the gap. |
+| Q-19 verification environments | Windows real installed-server run with only the built jar succeeded. A Linux runtime, a live graphical client for the manual UI checklist, and a third-party pipe/logistics mod for AUT-06 were not available in this environment. Linux native images are present in the bundled driver but were not executed. | Need the maintainer/CI to run the packaged jar on Linux, execute the client checklist in a dev client, and provide at least one pinned 1.21.1 pipe mod (plus an optional modded storage target) for real compatibility tests. No code change is pending for Windows packaging. |

@@ -1,10 +1,10 @@
 # Architecture
 
-> **Status: accepted architecture baseline at planning freeze.** Nothing here is implemented or
-> measured yet. Requirements come from the maintainer; decisions are tracked in
-> [`DECISIONS.md`](DECISIONS.md) and all raised questions are resolved in
-> [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md). This file explains the shape of the system and why;
-> it deliberately contains no code, class layout, method signatures or schema definitions.
+> **Status: accepted architecture baseline, now implemented and under verification.** This file
+> keeps the requirement-level shape and reasons from planning freeze; concrete implementation
+> amendments are in ADR-024, measured results in [`PERFORMANCE.md`](PERFORMANCE.md), and newly
+> found gaps Q-18/Q-19 in [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md). It deliberately contains no
+> class layout, method signatures or schema definitions.
 
 ## The idea in one paragraph
 

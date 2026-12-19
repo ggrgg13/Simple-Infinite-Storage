@@ -23,6 +23,16 @@ test {
     useJUnitPlatform()
 }
 
+tasks.register('engineBench', JavaExec) {
+    group = 'verification'
+    description = 'Runs the standalone SQLite engine throughput, memory and reload benchmark.'
+    classpath = sourceSets.test.output + sourceSets.main.runtimeClasspath
+    mainClass = 'com.ggrgg.simpleinfinistorage.storage.StorageBenchmark'
+    maxHeapSize = '3g'
+    def bench = (project.findProperty('benchArgs') ?: 'build/engineBench 10000:128,100000:128').toString()
+    args bench.split(' ')
+}
+
 version = mod_version
 group = mod_group_id
 

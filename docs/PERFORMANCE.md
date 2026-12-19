@@ -1,10 +1,10 @@
 # Performance model
 
-> **Status: design targets, not measurements.** No prototype exists yet. Nothing here is a
-> benchmark result. Numeric budgets are set after the feasibility spikes; the *shapes* of the
-> costs below are commitments of the accepted baseline architecture and should be challenged with
-> evidence if a spike contradicts them. Updated after the second design review: external mods
-> never enumerate stored contents; output is active and selector-driven.
+> **Status: design targets plus first implementation measurements (2026-12).** The sections
+> below preserve the planning cost model; the measured report at the end records what the real
+> NeoForge 1.21.1 / SQLite 3.55.0.0 implementation actually did. Where measurement disagrees with
+> a planning target it is called out, not hidden. Tick-percentile measurements in a live server
+> and 10M-type runs are still unverified.
 
 ## The things that must never happen
 
@@ -203,3 +203,109 @@ N and amount; bulk engine transfer independent of amount; output loops bounded b
 acceptance and tick budget; memory linear in loaded non-empty types with a measured small
 constant and evictable; graceful save independent of N and R. Numeric budgets and supported
 scale statement are written here after measurements, with hardware used.
+
+## Measured results — 2026-12 implementation baseline
+
+### Environment and method
+
+- Hardware: AMD Ryzen 7 9700X (8 cores / 16 threads), 31.2 GiB RAM, Windows 11 Pro build
+  26200, NTFS local disk. Runtime: Oracle JDK 21.0.10, benchmark JVM max heap 3072 MiB.
+- Reproduce through the committed wrapper: `engineBench -PbenchArgs="build/engineBench
+  10000:128,100000:128,1000000:128,100000:2048,2000:128:strict 5000,10000,20000"`.
+  The task is a standalone engine workload, not part of the correctness suite. Raw console
+  output is the source of the tables below.
+- Each row opens a fresh save-scoped SQLite WAL file, creates one record, inserts N distinct
+  canonical keys of the stated payload size with amount 1, flushes, closes, reopens and loads
+  that record asynchronously. "Loaded heap" is used heap after three explicit GCs minus the
+  same measurement before opening the engine; it includes directory objects, maps, interning,
+  pending JVM/library overhead, so small-N rows are dominated by noise. The 1M row is the
+  meaningful per-type figure. Disk size is DB + WAL + SHM after close.
+- Group mode is the default (`queueCapacity=4096`, `maxBatch=512`, linger 2 ms, SQLite
+  `synchronous=FULL`, WAL). The benchmark retries an insert that receives BACKPRESSURE so it
+  measures sustained throughput; the retry count is reported, not discarded.
+
+| Mode | Key bytes | Types | Accepted inserts/s | Durable wall s | Writer commits | Back-pressure retries | Loaded heap MiB | Bytes/type | Cold reload s | Disk MiB |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| group | 128 | 10,000 | 7,549 | 1.451 | 21 | 59 | 18.4 | noise | 0.024 | 2.70 |
+| group | 128 | 100,000 | 21,004 | 5.123 | 196 | 2,252 | 43.3 | noise | 0.099 | 27.02 |
+| group | 128 | 1,000,000 | 9,000 | 111.626 | 1,954 | 54,225 | 191.5 | **200.8** | 0.851 | 273.34 |
+| group | 2,048 | 100,000 | 13,219 | 8.040 | 196 | 3,523 | 21.4 | noise | 0.474 | 400.93 |
+| strict | 128 | 2,000 | 290 | 6.894 | 2,002 | 0 | 1.0 | noise | 0.007 | 0.58 |
+
+The group 1M run was repeated once before fixing the benchmark's queue retry and produced
+111.116 s accepted / 9000 inserts/s, 1954 commits, 193.9 MiB heap after insert, 191.5 MiB after
+reload, 200.8 bytes/type, 0.851 s reload and 273.34 MiB disk; the consistent repeat is
+evidence the shape is stable. Strict mode pays one synchronous commit per acknowledged
+operation (about 3.45 ms per operation here), while group mode amortised 1,000,000 new types
+over 1,954 commits with back-pressure resisting unbounded memory.
+
+### Record creation burst
+
+Fresh records are tiny rows with no entries and no directory content. Group-mode bursts:
+
+| Fresh records | Accepted loop ms | Durable flush ms | Commits | Disk MiB |
+|---:|---:|---:|---:|---:|
+| 5,000 | 20.86 | 77.21 | 10 | 0.32 |
+| 10,000 | 91.21 | 138.28 | 20 | 0.60 |
+| 20,000 | 206.78 | 252.09 | 40 | 1.15 |
+
+No record performs its own fsync and no inventory is loaded; the queue bound can refuse new
+placements under extreme instantaneous bursts (the benchmark retries until space is available).
+That is honest back-pressure, not a record limit: records already created are never dropped.
+
+### Packaging and runtime evidence
+
+- SPD-02 item identity tests pass on an embedded NeoForge server for plain items, count
+  exclusion, damage, custom names, enchantment insertion order, potions, written books,
+  shulker-container contents, a synthetic modded data component, and an opaque missing-mod id.
+- SPD-01 Windows: the release jar (`simple_infinite_storage-0.1.0.jar`, ~12.64 MB) contains
+  `META-INF/jarjar/sqlite-jdbc-3.55.0.0.jar` with Windows/Linux/macOS native images. Installing
+  NeoForge 21.1.249 with the official installer into a clean directory, placing only the built
+  jar in `mods/`, and starting the real dedicated server logged the mod in the Mod List and
+  `storage engine ready at .\world\.simple_infinite_storage\storage.db`; the native SQLite
+  library loaded from Jar-in-Jar on Windows.
+- Linux native libraries are present in the bundled driver but a Linux runtime was not
+  available on the build machine; real-jar Linux loading remains unverified (Q-19).
+- Database quick integrity check runs on open; WAL mode is asserted at open. Newer schema is
+  refused without modification (tested).
+
+### Durability and concurrency evidence
+
+- `PersistenceCrashTest` force-kills child JVMs performing atomic A→B unit transfers at varied
+  delays (four runs: two group, two strict). Reopen restored A+B=1000 every time, never split a
+  transaction, strict recovered every acknowledged operation, and group lost only an
+  uncommitted/accepted suffix above the last flushed prefix. Deterministic random seed is fixed
+  in the test; details of individual kill counts are not printed and are therefore not claimed.
+- The engine flushes pending group-mode work at the end of a dirty server tick and on
+  `ChunkDataEvent.Save`, which fires before chunk NBT bytes are written. This makes record
+  creation durable with or before the chunk that references it. A crash may leave an extra
+  empty record, never a saved block whose id was never committed.
+- The read path uses a second internal read-only SQLite connection on WAL snapshots so a cold
+  directory load does not block commits; it is private to the engine, not an external writer.
+
+### Implemented numeric budgets and supported scale
+
+- Supported and measured: one loaded record with **1,000,000 distinct small (128-byte) types**
+  at about **200.8 bytes/type heap** (~191.5 MiB measured including baseline libraries) and
+  ~273 MiB disk, cold reload **0.851 s** off-thread. Performance scales linearly by design;
+  10M types were **not run** and are not claimed.
+- **Gap vs planning:** the planning note hoped for "roughly tens of bytes per type"; measured
+  is ~200 bytes/type because the first directory uses Java objects/HashMaps plus interning.
+  Full key payloads are not stored per entry (that would add at least 128 bytes/type for the
+  1M row), and the hot-key cache is bounded at 4096 keys. Optimising the directory to primitive
+  arrays or a disk-backed index is tracked as Q-18, not silently declared solved.
+- Server tick cost: I/O output examinations are capped at 256 directory candidates and 16
+  target offers per loaded port per tick, with at most 256 target slots examined per offer.
+  Input and output allowances are separate items/tick values; -1 means no user throttle, not
+  no work budget. GUI queries decode at most 128 keys per asynchronous step and return at most
+  45 rows. Persistence batch ≤512 operations per transaction; queue bound 4096 batches.
+- Group durability window: pending accepted work is flushed each dirty server tick, so a
+  process crash can lose only a suffix of the current tick's not-yet-committed operations and
+  never a partial transaction. Strict mode removes that window.
+
+### Still unmeasured
+
+Live-server tick percentiles under GUI scrolling/search, many copies and simultaneous I/O;
+10M-type memory/time; real third-party pipe target compatibility; Linux execution; actual
+power-loss behaviour (only process force-kill is tested); client manual checklist. These are
+why HRD-01/02, AUT-06 and parts of Phase 2–7 remain unchecked in the roadmap.

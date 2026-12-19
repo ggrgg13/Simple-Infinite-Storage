@@ -210,6 +210,20 @@ entry. Encoding must be canonical and round-trip exactly. Unresolvable keys (rem
 kept opaque, not deleted (ADR-004). Tests include parameterised and modded stacks. Amount is
 never part of the key.
 
+**Implementation guarantee after SPD-02 (2026-12).** Identity bytes are `SISK` magic + format
+version 1 + a canonical NBT compound produced from the 1.21.1 single-item codec
+(`ItemStack.SINGLE_ITEM_CODEC`) with count removed. Compound keys are written in sorted
+lexicographic order at every nesting level; list order is preserved because ordered components
+(lore, book pages) are semantic. Floats/doubles preserve IEEE bit patterns. The item id and all
+data components known to the running registry participate. `ItemIdentityTest` confirms equal
+bytes for count-only differences and enchantment insertion order, and different bytes for
+damage, custom names, potion variants, book page order, container contents and a synthetic
+modded component; decode restores the same identity. Registry-aware values and missing-mod
+ids may fail to resolve later: decode then returns empty, the canonical bytes stay in the key
+dictionary untouched, and opaque types are not merged or deleted. The 128-bit fingerprint is a
+SHA-256 truncation used only for lookup; the directory compares full cached bytes and reports
+a cold miss rather than pretending a fingerprint is enough.
+
 ---
 
 ## ADR-009 · Amounts are 64-bit, overflow-safe
@@ -626,3 +640,38 @@ a tick. Empty records are retained by policy (ADR-010) and removed only explicit
 blocks, not by item payloads or per-record files. The design has to be measured (SPD-01,
 ENG-07). Key dictionary garbage collection is limited to rows no entry references. Admin
 size reporting is logical/estimated because SQLite page allocation is not per-record exact.
+
+---
+
+## ADR-024 · Measured durability boundary and storage implementation details
+
+**Status:** Accepted (engineering amendment allowed by ADR-007/023; measurements in
+[`PERFORMANCE.md`](PERFORMANCE.md))
+
+**Decision.** The first implementation fixes these concrete choices:
+
+- Group-mode writer: bounded queue 4096 batches, batch up to 512 deltas, 2 ms linger,
+  SQLite `synchronous=FULL` with WAL and periodic passive checkpoints. Strict mode waits for
+  each operation's commit; group mode returns after in-memory apply.
+- The server flushes dirty group work at the end of each tick and on `ChunkDataEvent.Save`
+  (before chunk bytes are written). This bounds the ordinary process-crash loss window to a
+  suffix of the current tick and ensures a record id is durable before a chunk naming it.
+- A second internal **read-only** connection on the same WAL database serves asynchronous
+  directory/key reads so they do not block commits. It is owned by the engine and never shared
+  as an external/write connection. The earlier wording "never opened by a second connection"
+  is amended to "never opened by another process or external writer".
+- Key dictionary rows are retained when a record is deleted. Selectors may refer to exact types
+  by durable key id; reusing an id after deletion could match a different new type. The cost is
+  small unreferenced key rows; dictionary GC is deferred (ADR-023 allowed this).
+- `PRAGMA quick_check` runs on open; a non-ok result refuses the database. Schema version and
+  migrations remain transactional and a newer schema is never modified.
+
+**Why.** The measured 1M-type workload needs no per-operation fsync in default mode, while the
+tick/Save flush makes the plain-language loss guarantee easy to reason about. The read-only
+reader is necessary for asynchronous cold loads without stalling writer commits. Retaining key
+ids removes a selector correctness hazard for negligible space.
+
+**Rejected alternatives.** Blocking server-thread reads on one connection (violates no
+blocking disk on tick/open); unbounded queues (memory loss risk); deleting key rows eagerly
+(breaks durable exact-type selectors); relaxing SQLite synchronous in default mode (weaker
+power-loss claim than ADR-007 states).
