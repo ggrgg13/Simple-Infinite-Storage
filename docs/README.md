@@ -10,16 +10,13 @@ limits, measurements, plans and the history of decisions.
 
 ## Status
 
-The project is in its **architecture and planning phase**. There is no Gradle project, Java
-source, build or test yet. Roadmap items marked "done (planning baseline)" record work done
-before any implementation. The documents were revised after the first design review: the
-maintainer accepted a number of decisions and added the dedicated I/O block, Extender block,
-configurable copying, record-retention commands, no distance gate and the originality rule.
-A second review then fixed I/O input as unconditional insert-only and output as active and
-selector-driven by our I/O block only (no readable inventory for other mods), the creative and
-survival copying mechanisms, and the loaded-main-only Extender rule. It also asked for a
-concrete database data-structure analysis and many-record burst analysis. Everything still
-marked Proposed is a recommendation awaiting discussion.
+**Planning is complete (planning freeze); implementation has not started.** There is no Gradle
+project, Java source, build or test yet. All design questions raised in the architecture
+reviews are resolved and indexed in [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md); the decisions
+are accepted in [`DECISIONS.md`](DECISIONS.md). Roadmap items marked done record planning work
+only. Remaining unknowns are engineering measurements listed in the roadmap (SQLite packaging
+and scale, identity encoding, insert-only compatibility, measured budgets), not unanswered
+maintainer choices. Start implementation at Phase 1 of [`ROADMAP.md`](ROADMAP.md).
 
 ## Contents
 

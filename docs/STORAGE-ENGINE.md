@@ -1,6 +1,6 @@
 # Storage engine data structures
 
-> **Status: proposed logical design for discussion, not an SQL schema.** It records *what* is
+> **Status: accepted logical baseline at planning freeze (ADR-023), not an SQL schema.** It records *what* is
 > stored, *how it is grouped and reached*, and why. Exact table DDL, page sizes, statements and
 > Java structures belong to implementation once the maintainer has agreed the shape and the
 > storage-engine spike has measured it. Updated after the second design review: output is now

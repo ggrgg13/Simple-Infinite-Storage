@@ -160,7 +160,7 @@ pure-Java store for maturity and WAL/ACID properties.
 
 ## ADR-007 · One authoritative engine, with an explicit durability boundary
 
-**Status:** Accepted direction after design review (Q-03 delegated to the architect). Exact commit interval and queue bounds are set from measurement.
+**Status:** Accepted (Q-03 delegated to the architect; planning freeze). Exact commit interval and queue bounds are set from measurement.
 
 **Decision.** The engine is the only component that changes stored contents and is
 authoritative on the server. Loading is asynchronous and visible as a state. A single writer
@@ -194,7 +194,7 @@ persistence work — the delta is small regardless of quantity.
 
 ## ADR-008 · A stored type is the whole item stack identity
 
-**Status:** Proposed — architecture principle still to be proven by the identity spike
+**Status:** Accepted architecture principle (planning freeze); canonical encoding details are verified by the identity spike before implementation
 
 **Decision.** Identity is item plus all data components, count excluded. Keys are compared by
 canonical encoded bytes. Hashes/fingerprints only accelerate lookup; a fingerprint match is
@@ -257,14 +257,26 @@ rule survives only as the behaviour when copying is disabled.
 **Consequences.** The database keeps orphans until an administrator deletes them, so a record
 registry and size accounting are required, not optional. Logs and listing output must stay
 summary-level and never dump whole inventories. Deleting a record that blocks still point to
-makes those blocks invalid; they must not silently bind another record. Exact confirmation
-rules for bound/non-empty records are Q-15; recommended default is refuse unless forced.
+makes those blocks invalid; they must not silently bind another record. Administration rules
+(maintainer accepted the recommendations in the third review):
+
+- `list` is an explicit, paginated admin command showing each record id, type count, logical
+  data size estimate and best-effort binding count; never whole inventories.
+- `give <player> <id>` requires administrator permission, refuses unknown ids and never
+  creates a record; it works whether or not the record is currently bound. Placement still
+  obeys the copying switch, so the command is not a bypass.
+- `delete <id>` requires administrator permission; a non-empty record needs explicit
+  confirmation; a record with known bound blocks is refused unless forced, with a warning that
+  those blocks become invalid. Never automatic. Deletion is logical; physical SQLite file
+  shrinkage is optional off-thread maintenance.
+- Sizes are logical estimates (key bytes, entry rows, overhead share); exact per-record page
+  attribution is not claimed. Commands are namespaced and translated in both languages.
 
 ---
 
 ## ADR-011 · The menu is paged; the client is never sent the whole inventory
 
-**Status:** Proposed (direct consequence of the performance requirement; direction confirmed by UI answers)
+**Status:** Accepted (planning freeze; direct consequence of the performance requirement)
 
 **Decision.** Open, scroll, search and sort are queries for bounded pages. Amounts travel as
 64-bit values. Client actions are intents executed on the server; replies are affected rows
@@ -370,7 +382,7 @@ findings.
 
 ## ADR-016 · One storage can be copied to several locations behind a config switch
 
-**Status:** Accepted feature and copy mechanisms (maintainer answers in the second review). Only the config switch's default value remains open in Q-12.
+**Status:** Accepted feature, copy mechanisms and default (maintainer answers in the second and third reviews): the switch is **enabled by default**.
 
 **Decision.** A freshly crafted block item carries no id. A placed block item carries a record
 id. When the copying config is enabled, placing an id-bearing item while the record already
@@ -387,9 +399,9 @@ Two player-facing copy mechanisms are accepted:
    of copies; the id-bearing original is not destroyed, and no new record is created. This is
    a custom recipe matching the id component, implemented in the copying milestone.
 
-The config switch governs both mechanisms. Its default value is the remaining Q-12 detail;
-the recommendation is **enabled by default**, because survival copying is a required feature,
-with the switch available for strict exclusive binding.
+The config switch governs both mechanisms and is **enabled by default** (maintainer decision),
+because survival copying is a required feature. Servers that want strict exclusive binding can
+turn it off.
 
 **Why it is coherent.** There is still one record and one authority. Copies are additional
 views, not replicas; there is no synchronisation and no chance of divergence. Copies in
@@ -409,7 +421,7 @@ Extender structure (ADR-018).
 
 ## ADR-017 · The I/O block is the sole automation gateway, bidirectional with adjustable speed
 
-**Status:** Accepted requirement (maintainer design); refined by ADR-021 (input) and ADR-022 (output) after the second review. Remaining speed/filter UX details are Q-13 residual and Q-16.
+**Status:** Accepted requirement (maintainer design); refined by ADR-021 (input) and ADR-022 (output). First-version selector scope and deferred parts are recorded in ADR-022.
 
 **Decision.** Automation cannot insert into or extract from a storage block directly; the
 main block exposes no item capability for it. A dedicated I/O block attaches to a valid main
@@ -429,10 +441,10 @@ internal tick work budget, and never loop once per stored item for a bulk logica
 
 **Consequences.** One adapter location to test for insert compatibility, target acceptance
 and rate limiting; the main block's terminal is not an automation inventory and its transfers
-are not throttled. Idle or fully blocked I/O does no unbounded work. Exact filter kinds and
-selector UX are Q-16; whether to add active auto-pull for input is Q-17. Invalid attachment or
-conflict puts the I/O block in an inert/not-ready state: it never creates a record, exposes a
-stored inventory, or falls back to direct storage access.
+are not throttled. Idle or fully blocked I/O does no unbounded work. First-version filter
+kinds are in ADR-022. Active auto-pull for input is deferred until after the first I/O version
+(ADR-021). Invalid attachment or conflict puts the I/O block in an inert/not-ready state: it
+never creates a record, exposes a stored inventory, or falls back to direct storage access.
 
 ---
 
@@ -533,7 +545,9 @@ either refusing or deleting the excess by lower cost; **refusing** is chosen bec
 equally O(1) — the overflow-safe arithmetic already computes the legal remainder — and never
 destroys an item. Input is throttled only by the adjustable input speed allowance; a refused
 allowance is returned, not deleted. Loading/unavailable/invalid attachment returns the
-remainder. Whether the I/O block also actively pulls from adjacent inventories is Q-17.
+remainder. The first I/O version is **push-only** from automation's side; active auto-pull from
+a source inventory is deferred until later (maintainer decision, third review) and is not part
+of the first I/O implementation.
 
 **Consequences.** Input handler compatibility is much simpler than exposing storage: a pipe
 only needs a place to insert. The spike must verify how hoppers/pipes treat an insert-only
@@ -545,7 +559,7 @@ subject to this automation input allowance.
 
 ## ADR-022 · Output is active and selector-driven by our I/O block only
 
-**Status:** Accepted (maintainer answers in the second review). **Supersedes ADR-013 in substance.** Selector coverage details are Q-16.
+**Status:** Accepted (maintainer answers in the second and third reviews). **Supersedes ADR-013 in substance.** First-version selector scope is fixed below.
 
 **Decision.** No mod, pipe or storage bus is given an extraction or content-listing inventory
 for the infinite storage. The main block, Extenders and I/O block expose no readable view of
@@ -553,10 +567,20 @@ stored types or amounts. Output is performed by our I/O block: our own selector 
 to send and how, and the only external check is whether the configured target inventory accepts
 the offered stack.
 
-Accepted selector kinds to support: a single item; all items; by item tag; by an explicit
-list; more complex filtering (to be designed); and later Create-style filter conditions via an
-optional compatibility adapter, with exact supported conditions verified against the pinned
-Create source and no copied implementation. The selector model is versioned and extensible.
+**First I/O version selector scope** (maintainer accepted the recommendation in the third
+review): built-in selectors only —
+
+1. single exact stored type (item plus components);
+2. all stored types;
+3. by live item tag;
+4. an explicit item/tag/type list with optional exclusions and simple amount conditions;
+5. basic composites AND / OR / NOT over item id, tag, exact type and amount thresholds.
+
+Deferred beyond the first I/O version: arbitrary deep component predicates and Create-style
+filter conditions. Create support is a later optional compatibility adapter, with exact
+supported conditions verified against the pinned Create source and no copied implementation.
+The selector model is versioned and extensible; deferred kinds must fit the same internal
+predicate model and tick budget when added.
 
 **Why.** Letting other mods inspect an unlimited type set makes their scan loops an unbounded
 external performance cost we cannot control. Inverting the direction — external mods only
@@ -567,8 +591,9 @@ cannot pull an arbitrary type on demand; output must be configured on our I/O bl
 
 **Consequences.** The engine's directory/item-id grouping must serve selector queries
 (ADR-023, `STORAGE-ENGINE.md`). Single-item selection is a direct lookup; tag/list selection
-uses item-id grouping and live game tags; "all" is a fair cursor; arbitrary predicates may be
-O(N) but run incrementally across ticks. Output pushes only into targets that accept the
+uses item-id grouping and live game tags; "all" is a fair cursor; basic composites use the
+same indexes. Any future arbitrary predicate may be O(N) and must run incrementally across
+ticks. Output pushes only into targets that accept the
 offered stack in simulation/insertion; storage is decremented only for what is delivered. The
 output loop is bounded per tick by speed allowance, target acceptance and an internal work
 budget; "unlimited" is not an unbounded tick loop. Active pull from our storage by an external
@@ -579,7 +604,7 @@ read contents are parked and would contradict this decision unless explicitly su
 
 ## ADR-023 · Logical database structure and many-record creation
 
-**Status:** Proposed design for discussion (maintainer asked for concrete data-structure analysis). Details in [`STORAGE-ENGINE.md`](STORAGE-ENGINE.md).
+**Status:** Accepted baseline for implementation (planning freeze). Details in [`STORAGE-ENGINE.md`](STORAGE-ENGINE.md). Exact physical tuning (indexes, page sizes, batching constants) follows measurements and is recorded as amendments, not as silent drift.
 
 **Decision.** One save-scoped SQLite database with a small fixed set of logical tables:
 records (one tiny row per storage record); a global key dictionary (canonical identity bytes

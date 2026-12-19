@@ -2,7 +2,7 @@
 
 > **Status: design targets, not measurements.** No prototype exists yet. Nothing here is a
 > benchmark result. Numeric budgets are set after the feasibility spikes; the *shapes* of the
-> costs below are commitments of the proposed architecture and should be challenged with
+> costs below are commitments of the accepted baseline architecture and should be challenged with
 > evidence if a spike contradicts them. Updated after the second design review: external mods
 > never enumerate stored contents; output is active and selector-driven.
 
@@ -34,7 +34,7 @@
 | M | loaded records and their total types | Memory scales with loaded non-empty directories; idle/unloaded records are evictable |
 | K | active I/O blocks and Extender structure size | Structure maintenance event-driven; idle blocks do no inventory work |
 
-## Cost expectations of the proposed design
+## Cost expectations of the baseline design
 
 "Expected" for hashing means average over a good hash with confirmed equality; worst-case
 hash flooding is handled by hash choice/randomisation, not ignored.
@@ -47,7 +47,8 @@ hash flooding is handled by hash choice/randomisation, not ignored.
 | Exact single-item output lookup | Expected O(1) fingerprint lookup, full-key confirmation, key materialisation for the emitted stack | No scan |
 | "All items" output | Fair cursor over directory entries; work proportional to what is emitted/attempted | Does not copy or sort the whole list; over many ticks visits types fairly |
 | Tag / list output | Resolve to item ids, then item-id grouping returns only stored types of those items | Proportional to matching types, not all N |
-| Complex filter | Indexed/grouped parts reduce candidates; arbitrary component predicates may examine all N | O(N) only incrementally across ticks with fair cursor and cancellation, never one blocking scan |
+| Basic composite filter (first version) | Uses the same directory/item-id/amount indexes; candidates bounded by the indexed parts | No deep component scan in the first version |
+| Future arbitrary predicate (deferred) | May examine all N | O(N) only incrementally across ticks with fair cursor and cancellation, never one blocking scan |
 | Candidate refused by target | Target simulation/insertion attempt per candidate; bounded by tick work budget, with backoff when nothing accepts | No storage change on refusal; no hot spin |
 | GUI open / page turn | O(V) rows serialised plus bounded index lookup | Server never materialises full list or keys beyond the visible window |
 | Search | Indexed query, or cancellable off-thread job with streamed results | Substring search over all types is O(N) without an index; never on tick thread or blocking menu |
@@ -68,9 +69,10 @@ rules are:
 
 - **Selection cost depends on selector kind.** Single exact item: O(1). Tag/list: bounded by
   matching stored types through the item-id grouping. All items: streaming with a fair cursor.
-  Arbitrary component/amount predicates: potentially O(N) per full pass, so evaluation is
-  incremental, cancellable and budgeted per tick. No selector is allowed to perform an
-  unbounded pass in one server tick.
+  Basic AND/OR/NOT composites over item id, tag, exact type and amount thresholds use the same
+  indexes. Arbitrary deep component predicates are deferred beyond the first version; if
+  added they may be O(N) per pass and must be incremental, cancellable and budgeted per tick.
+  No selector is allowed to perform an unbounded pass in one server tick.
 - **Work is bounded even when speed is unlimited.** "Unlimited" removes the user-configured
   item-rate throttle. It does not remove two physical bounds: (a) a stack can only be delivered
   if the target accepts it, and (b) each tick has an internal work budget for candidate checks
@@ -82,7 +84,7 @@ rules are:
   count update. Output to another inventory necessarily materialises stacks one at a time
   because the target's contract is stacks; that per-stack cost is inherent and bounded by the
   destination and tick budget, not by the total stored amount.
-- **Rate accounting is O(1).** Proposed: separate input and output allowances in items per
+- **Rate accounting is O(1).** Baseline: separate input and output allowances in items per
   tick, refilled each tick, unused allowance not banked. Input accepts at most remaining
   allowance and returns the rest; output emits at most remaining allowance. A blocked input or
   output does not starve the other direction.
@@ -90,13 +92,14 @@ rules are:
   type cannot starve later types forever, and a target that accepts nothing triggers backoff
   instead of a hot loop. After reload the cursor may restart elsewhere: this can change when a
   type is output, never whether an item is lost or duplicated.
-- **Create-style filters and other complex predicates** must compile to the same internal
-  selector model and obey the same budget; they do not get a special unbounded execution path.
+- **Deferred Create-style filters or other complex predicates**, when tackled later, must
+  compile to the same internal selector model and obey the same budget; they do not get a
+  special unbounded execution path.
 
 ## Memory
 
 Dangerous costs: keeping full encoded keys and payloads in the heap; duplicating the map for
-persistence; per-request copies of the list; unbounded queues. Proposed countermeasures:
+persistence; per-request copies of the list; unbounded queues. Baseline countermeasures:
 
 - Full keys and payloads stay **on disk**. A loaded record's directory entry holds a compact
   fingerprint, amount, key handle and item-id handle; no full key bytes or decoded ItemStack.

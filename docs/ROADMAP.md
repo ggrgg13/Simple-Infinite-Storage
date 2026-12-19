@@ -1,21 +1,21 @@
 # Roadmap
 
-**Initial plan, revised after the second design review.** This is the live progress tracker for
+**Planning freeze plan.** This is the live progress tracker for
 Simple Infinite Storage: NeoForge 1.21.1, a storage block with unlimited item capacity/types and
 a crafting table, backed by a save-scoped database, with automation only through a dedicated I/O
-block and reach extended later by Extender blocks. Only the planning baseline is done; nothing
-is implemented.
+block and reach extended later by Extender blocks. Planning is complete with all questions
+resolved; nothing is implemented yet. Start coding with the Phase 1 spikes, then the scaffold.
 
-Read [`ARCHITECTURE.md`](ARCHITECTURE.md) for the proposed shape, [`DECISIONS.md`](DECISIONS.md)
-for accepted versus proposed decisions, and [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md) for what
-still gates each phase.
+Read [`ARCHITECTURE.md`](ARCHITECTURE.md) for the system shape, [`DECISIONS.md`](DECISIONS.md)
+for accepted decisions and [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md) for the resolved-question
+index. Engineering unknowns remaining are measurements, not unanswered design choices.
 
 ## Dashboard
 
 | Phase | Theme | Items | Done | Status |
 |---|---|---|---|---|
 | 0 | Planning baseline | 4 | 4 | **Done** |
-| 1 | Feasibility spikes & remaining decisions | 4 | 0 | Next |
+| 1 | Feasibility spikes & decisions | 4 | 1 | Next — spikes |
 | 2 | Scaffold & walking skeleton | 4 | 0 | Planned |
 | 3 | Storage engine core | 7 | 0 | Planned — gated by Phase 1 |
 | 4 | Main block interface & crafting | 4 | 0 | Planned |
@@ -23,7 +23,7 @@ still gates each phase.
 | 6 | I/O block (sole automation gateway) | 6 | 0 | Planned — after main block verified |
 | 7 | Extender block | 4 | 0 | Planned — after I/O verified |
 | 8 | Hardening, scale & release | 5 | 0 | Planned |
-| — | **Total** | **42** | **4** | |
+| — | **Total** | **42** | **5** | |
 
 Effort: **S** ≤ 1 h · **M** ≈ half a day · **L** ≥ 1 day (rough planning estimates; spikes are
 research, not commitments).
@@ -98,10 +98,10 @@ the second review's answers and new data-structure and burst-placement analysis.
 throwaway or test-only code, not the mod's architecture. Each ends with a written result, a
 decision update and a recommendation.
 
-**Gates:** the scaffold (Phase 2) may start once the maintainer has confirmed the revised plan
-and SPD-01/SPD-02 have a viable direction. Q-12 (only the copy switch default), Q-15, Q-16
-and Q-17 may stay open while the main block is built, but each gates its own milestone. Full
-engine work waits for SPD-01.
+**Gates:** planning is frozen and all design questions are resolved. Phase 2 may start once
+SPD-01 and SPD-02 have a viable direction; SPD-03 and SPD-04 are already on the path to the
+I/O milestone. Full engine work waits for SPD-01. Remaining unknowns in this phase are
+engineering measurements, not decisions waiting for the maintainer.
 
 ### SPD-01 · Storage-engine spike: SQLite packaging, crash and scale — **L**
 - [ ] **Status** — todo
@@ -155,14 +155,15 @@ insert-only handler contract that works without exposing contents, and an honest
 what external mods can and cannot do at the I/O boundary.
 
 ### SPD-04 · Confirm the remaining design choices with the maintainer — **S**
-- [ ] **Status** — todo
+- [x] **Status** — done (planning freeze)
 
-Walk through the still-open questions: Q-12 (copy switch default only; mechanisms are
-accepted), Q-15 (delete/give confirmation defaults), Q-16 (selector coverage and exact
-semantics, Create filter priority) and Q-17 (push-only input versus optional active auto-pull).
-Accept, amend or delegate each; update ADR statuses. None blocks the main block; Q-12 gates
-REC-04's switch default and Q-16/Q-17 gate the I/O milestone. This is a discussion milestone,
-not coding.
+Maintainer answered the last open questions: Q-12 copying switch default **enabled**; Q-15
+admin command rules accepted as recommended; Q-16 first I/O version does built-in basic
+selectors only (single exact, all, tag, list with optional exclusions/simple amount conditions,
+basic AND/OR/NOT composites over item id/tag/exact type/amount thresholds) with deep component
+predicates and Create filters deferred; Q-17 input is push-only for the first I/O version with
+active auto-pull deferred. All remaining Proposed entries were accepted or recorded as
+deferred; see [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md) for the full resolved table.
 
 **Acceptance:** every question has a recorded answer, an accepted recommended default, or an
 explicit decision to defer it past the phase it gates.
@@ -415,7 +416,7 @@ never cause deletion.
 ### REC-02 · Administration commands: list, inspect, give existing id — **M**
 - [ ] **Status** — todo
 
-Per ADR-010 and Q-15: permission-gated commands to list records with summary and data size,
+Per ADR-010 (accepted rules from Q-15): permission-gated commands to list records with summary and logical data size estimate,
 inspect one record's binding state/type count/amount of a named type, and give a storage block
 item bound to an existing id only. Unknown ids refused; no command creates a record; no whole
 inventory is printed. Translations in both languages.
@@ -427,7 +428,7 @@ types.
 ### REC-03 · Explicit record deletion and space reclamation — **M**
 - [ ] **Status** — todo
 
-Implement deletion only through an explicit confirmed administrative command, per Q-15: refuse
+Implement deletion only through an explicit confirmed administrative command, per ADR-010: refuse
 non-empty without confirmation, refuse bound records unless forced with warning, make bound
 blocks invalid rather than rebinding them. Deletion removes the record's data atomically; SQLite
 file shrinkage is maintenance, not promised immediately. Never invoked automatically.
@@ -447,7 +448,7 @@ no database write; placing each result binds another main block to the same reco
 switch off both copy routes are unavailable, a second active binding placement is refused
 visibly and the item stays in hand. Turning it off later leaves existing copies working and
 does not delete or split records. Binding becomes record → set of blocks. The switch default
-comes from Q-12 (recommended enabled).
+is **enabled** (accepted from Q-12).
 
 **Acceptance:** game tests for fresh id allocation on placement only; creative copy; survival
 recipe consuming bound+fresh into two bound items and not working on two fresh items; two
@@ -461,7 +462,7 @@ deletes the record. Automation-crafted copy bursts are covered in ENG-07.
 
 **Goal:** other mods can reliably use the storage without the main block ever being exposed.
 Only starts after the main block is verified. Uses the accepted semantics ADR-021 (input) and
-ADR-022 (output); depends on SPD-03, Q-16 and Q-17.
+ADR-022 (output); depends on SPD-03 and the accepted first-version selector scope.
 
 ### AUT-01 · I/O block, attachment and inert states — **M**
 - [ ] **Status** — todo
@@ -489,8 +490,8 @@ holds no items of its own. Accept the offered stack fully or return only the una
 remainder: overflow past the signed 64-bit ceiling is refused (O(1)) and never wraps or
 deletes; finite input speed allowance refuses/returns the excess; loading/unavailable/invalid
 attachment returns the whole remainder. Main block and Extenders expose no item handler.
-Active auto-pull from a source inventory is implemented only if Q-17 asks for it; otherwise
-recorded as deferred.
+Active auto-pull from a source inventory is deferred beyond the first I/O version (Q-17
+decision) and is not built here.
 
 **Acceptance:** game tests and real pipe/hopper tests push new and existing types, max-stack-1
 items, and rate-limited/loading/invalid cases; an insert at Long.MAX_VALUE refuses the excess without
@@ -519,24 +520,26 @@ hostage beyond the work budget; rate limit honoured; default unlimited still bou
 ### AUT-04 · Built-in output selectors: single, all, tag, list, composite — **M**
 - [ ] **Status** — todo
 
-Implement the selector model and the built-in kinds according to Q-16: single exact stored
-type (components included); all stored types; by live item tag; by explicit item/tag/type list
-(with optional exclusions/simple amount conditions as agreed); composite AND/OR/NOT over item
-id, tag, exact type, component and/or amount conditions as scoped. Selector definitions are
-versioned, stored in the port row and editable through the I/O settings UI with both language
-files. Single exact uses direct lookup; tag/list use item-id grouping; all uses the fair
-cursor; component/amount predicates evaluate incrementally under AUT-03's tick budget and are
-cancellable. Tag reload invalidates cached candidates. Unresolvable types are never matched
-by a resolved item tag/list and never cause deletion.
+Implement the first-version selector model accepted in Q-16/ADR-022: single exact stored type
+(components included); all stored types; by live item tag; by explicit item/tag/type list with
+optional exclusions and simple amount conditions; basic AND/OR/NOT composites over item id,
+tag, exact type and amount thresholds. Deep arbitrary component predicates and Create-style
+filters are deferred beyond this version. Selector definitions are versioned, stored in the
+port row and editable through the I/O settings UI with both language files. Single exact uses
+direct lookup; tag/list/composites use item-id grouping and indexes; all uses the fair cursor.
+Tag reload invalidates cached candidates. Unresolvable types are never matched by a resolved
+item tag/list and never cause deletion.
 
-**Acceptance:** unit/game tests for every selector kind and combinations, component-sensitive
-matching, tag changes, list with exclusions, unsatisfiable/full-scan predicates completing
-across ticks without freezing; saved definitions round-trip and version correctly.
+**Acceptance:** unit/game tests for every first-version selector kind and nested basic
+composites, exact component-sensitive single/list entries, tag changes, lists with exclusions
+and amount conditions, unsatisfiable composites; saved definitions round-trip and version
+correctly; no first-version selector performs an unbounded tick scan.
 
-### AUT-05 · Create-style filter conditions (optional compatibility) — **M**
-- [ ] **Status** — todo
+### AUT-05 · Create-style filter conditions (deferred, optional compatibility) — **M**
+- [ ] **Status** — todo (deferred beyond the first I/O version; tackle only after AUT-06 passes)
 
-Study the pinned Create source for the filter conditions the maintainer wants (for example
+This is a later optional extension, not part of the first I/O release. When tackled, study the
+pinned Create source for the filter conditions the maintainer wants (for example
 filter item / attribute filter / list behaviour available in 1.21.1; exact supported items and
 APIs confirmed before promising them) and implement an optional compatibility adapter that
 compiles those conditions into our selector model. Follow ADR-020: learn semantics, call
@@ -709,8 +712,10 @@ maintainer has facts and open risks.
 
 Ideas deliberately **not** committed. Each needs its own decision before work starts.
 
-- **Optional active auto-pull input** from a source inventory if Q-17 wants it; same input
-  allowance and per-tick work bound. Output is already active by ADR-022.
+- **Active auto-pull input** from a source inventory, deferred by the Q-17 decision until after
+  the first I/O version; same input allowance and per-tick work bound.
+- **Deep arbitrary component predicates** in output selectors, deferred beyond the first
+  version; must run incrementally under the tick budget.
 - **Multiple output rules per I/O block** with priorities/faces or per-type amount limits; the
   first selector model is one versioned rule per port, extensible later.
 - Pattern-based auto-crafting / crafting CPU with recursive ingredient trees, missing-item

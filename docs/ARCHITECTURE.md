@@ -1,9 +1,8 @@
 # Architecture
 
-> **Status: proposal, revised after the second design review.** Nothing here is implemented or
-> measured. Requirements come from the maintainer and are listed in [`../AGENTS.md`](../AGENTS.md).
-> Decisions are tracked in [`DECISIONS.md`](DECISIONS.md): **Accepted** entries are settled;
-> **Proposed** entries are recommendations still open for discussion. Remaining questions are in
+> **Status: accepted architecture baseline at planning freeze.** Nothing here is implemented or
+> measured yet. Requirements come from the maintainer; decisions are tracked in
+> [`DECISIONS.md`](DECISIONS.md) and all raised questions are resolved in
 > [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md). This file explains the shape of the system and why;
 > it deliberately contains no code, class layout, method signatures or schema definitions.
 
@@ -43,20 +42,22 @@ scans neighbouring blocks.
   block into two bound blocks of the same id.
 - No automation capability on the storage block. No I/O block or Extender yet.
 
-**Second milestone — the I/O block (accepted behaviour; some UX details open).**
+**Second milestone — the I/O block (accepted behaviour and first-version scope).**
 
 - A separate block is the only automation gateway for input and output.
 - **Input is unconditional and insert-only from automation's point of view.** Items offered to
   it go straight into the storage, with no filter and no exposure of what is stored. Only a
   64-bit overflow can prevent acceptance; the excess is refused rather than deleted.
-- **Output is decided only by our I/O block.** Its own selectors choose a single item, all
-  items, items by tag, by list, by more complex filters, and later Create-style filter
-  conditions. The only thing checked on the other side is whether the target inventory accepts
-  an item. No external mod reads or pulls arbitrary stored contents.
+- **Output is decided only by our I/O block.** First-version built-in selectors: single exact
+  type, all items, live item tag, explicit list (optional exclusions/simple amount
+  conditions), and basic AND/OR/NOT composites over item id/tag/exact type/amount thresholds.
+  Arbitrary deep component predicates and Create-style filters are deferred to later optional
+  work. The only thing checked on the other side is whether the target inventory accepts an
+  item. No external mod reads or pulls arbitrary stored contents.
 - Adjustable transfer speed per block; a global config sets the maximum, default unlimited.
   Active output is still bounded per tick by target acceptance and an internal work budget.
 
-**Third milestone — the Extender block (accepted requirement; details partly open).**
+**Third milestone — the Extender block (accepted behaviour).**
 
 - Extenders connect to one main block and act as its extension: they can be interacted with
   like the main block and I/O blocks can connect to them.
@@ -64,7 +65,7 @@ scans neighbouring blocks.
   valid; zero or two or more loaded mains make Extenders and their I/O invalid. Main blocks
   themselves are never disabled. Connectivity is face adjacency.
 
-**Out of scope for now (proposed):** fluids, gases, energy or other non-item resources;
+**Out of scope for now (accepted):** fluids, gases, energy or other non-item resources;
 multiple different storages connected as one logical network; cables, channels, power or
 wireless terminals; pattern-based auto-crafting or a crafting CPU; cross-save shared storage;
 moving the database to an external service. These are parked in [`ROADMAP.md`](ROADMAP.md#parking-lot).
@@ -164,7 +165,7 @@ writes must not be silently dropped. The UI shows loading/unavailable. Automatio
 defined not-ready outcome: insertion returns its remainder and output pauses. The engine
 exposes readiness separately from emptiness.
 
-The proposed in-memory footprint is a **compact directory for loaded records only**:
+The in-memory baseline is a **compact directory for loaded records only**:
 fingerprint, amount, key handle and item-id handle per type; full keys and payloads stay on
 disk. Point access is direct and the item-id handle lets tag/list filters reach only matching
 types. Because no external mod enumerates contents, this directory no longer needs stable slot
@@ -241,7 +242,7 @@ records are addressed by id, not by dimension.
 
 ### Failure is a first-class state
 
-| Situation | Behaviour (proposed) |
+| Situation | Behaviour |
 |---|---|
 | Loading in progress | Reads report not ready, not "empty"; inserts return remainder; UI shows loading |
 | Database unavailable, locked past timeout, or corrupt | Record marked unavailable; every mutation refused; loud log with record id and cause; no fallback to chunk NBT |
@@ -276,15 +277,19 @@ block is placed.
   database contents stay.
 - **A command can give a storage block bound to an existing id, and only an existing id.** It
   never creates a record. An unknown or malformed id is refused. This is the recovery path
-  when a binding item was lost. Likely permission-gated to administrators.
+  when a binding item was lost. Administrator permission required.
 - **Commands can list all records and their data size** (bytes on disk attributable to each
   record, its type count and binding state), so an administrator can see what exists and what
   it costs. They must not dump whole inventories to chat or logs; querying one type's amount is
   a separate explicit lookup.
-- **Deleting a record is an explicit administrative action**, confirming the id and warning
-  for a non-empty record. It is the only path that removes stored items in bulk. Whether a
-  still-bound record requires a stronger confirmation is Q-15; the default recommendation is
-  to refuse unless forced, and then bound blocks become invalid rather than rebound.
+- **Administration commands** (ADR-010): `list` is paginated, showing id, type count, logical
+  size estimate and best-effort binding count, never whole inventories. `give` requires admin
+  permission and only produces an item for an existing id; placement still obeys the copying
+  switch. `delete` requires admin permission, needs explicit confirmation for a non-empty
+  record, and is refused for a known-bound record unless forced with a warning that those
+  blocks become invalid rather than rebound. It is the only path that removes stored items in
+  bulk, never automatic. File shrinkage is optional off-thread maintenance. Sizes are logical
+  estimates, not exact per-record SQLite pages.
 
 ### Copying a storage to several locations (accepted feature, config-gated, ADR-016)
 
@@ -309,9 +314,8 @@ The previous draft's rule "a record is bound to at most one active block" is the
 enabled, multiple active main blocks may bind the same record deliberately. When copying is
 disabled, an attempt to place a copied id-bearing item while another block already binds that
 record is refused visibly and the item remains in hand; it never silently creates a new record
-or forks contents. The config switch governs both copy routes; its default value is the only
-part of Q-12 still open (recommendation: enabled by default, since survival copying is a
-requested feature; turning it off gives strict exclusive binding). Turning the switch off
+or forks contents. The config switch governs both copy routes and is **enabled by default**
+(maintainer decision); turning it off gives strict exclusive binding. Turning the switch off
 later stops new copies being made; existing copies are not destroyed or turned into separate
 stores. The give-existing-id command (ADR-010) is administrator recovery tooling and is not
 the survival copy route.
@@ -391,9 +395,9 @@ detail to verify in the I/O boundary spike; no slot ever exposes a stored type o
 - **Not-ready is honest.** If the record is loading, unavailable, or the I/O attachment is
   invalid, the insert returns its offered remainder. It never acknowledges items into a void
   or fabricates success.
-- **Pushing is the confirmed input path.** Whether the I/O block should additionally pull
-  automatically from an adjacent inventory is Q-17; it can be added as an optional mode
-  without changing the insert semantics above.
+- **Pushing is the only input path in the first I/O version.** Active auto-pull from a source
+  inventory is deferred until later; if added, it is an optional mode on the same block under
+  the same input allowance and tick budget, without changing the insert semantics above.
 
 ### Output: only our I/O block chooses what to send
 
@@ -406,27 +410,27 @@ contents are never presented as an inventory.
 Output is an active operation of our I/O block:
 
 1. **Selector.** Our own configuration decides which stored types are eligible and how they
-   are chosen. A single I/O block can be configured with one of these selector kinds, or a
-   composite where supported (semantics in Q-16):
+   are chosen. A single I/O block is configured with one versioned selector (ADR-022
+   first-version scope):
    - a **single item** (one exact stored type, including its components);
    - **all items** (no filter; every stored type is eligible, fairly over time);
    - **by item tag** (for example all items in a tag; resolved against the running game's
      item tags, so datapack/mod tag changes are respected);
    - **by list** (an explicit allow-list of items/types, optionally with blacklist or amount
      conditions);
-   - **more complex filters** — combinations (and/or/not), conditions on item id, tags,
-     components and/or amounts;
-   - **Create-style filter conditions** later, through an optional compatibility adapter that
-     interprets the filtering semantics Create provides. Exact supported filter items and
-     APIs must be verified against the pinned Create source before implementation; no Create
-     code is copied. Without Create installed, this selector kind is simply unavailable; the
-     base filters still work.
+   - **basic composite filters** — AND / OR / NOT over item id, tag, exact type and amount
+     thresholds. Arbitrary deep component predicates and Create-style filter conditions are
+     **deferred beyond the first I/O version**. Create support, when tackled later, is an
+     optional compatibility adapter whose exact supported conditions are verified against the
+     pinned Create source; no Create code is copied, and absence of Create disables only that
+     kind.
 2. **Candidates from the engine.** The selector is evaluated inside our engine/I/O over stored
    entries, never by exposing entries to a third party. Cost depends on the selector kind:
    exact single item is a direct lookup; tag/list use the item-id grouping to reach only
-   matching stored types; "all" uses a fair cursor; arbitrary component predicates may have to
-   examine all N types, but incrementally across ticks, never as one blocking scan. Details
-   and indexes are in [`STORAGE-ENGINE.md`](STORAGE-ENGINE.md).
+   matching stored types; "all" uses a fair cursor; basic composites use the same indexes.
+   Any future arbitrary predicate may have to examine all N types, but must run incrementally
+   across ticks, never as one blocking scan. Details and indexes are in
+   [`STORAGE-ENGINE.md`](STORAGE-ENGINE.md).
 3. **Target acceptance is the only external question.** For a candidate, our I/O block asks the
    configured target inventory (a face or set of faces pointing at another block's item
    handler) whether it can take the stack, using normal simulated insertion where the target
@@ -441,7 +445,7 @@ Output is an active operation of our I/O block:
    so that a target which appears to accept unlimited stacks (or a huge filtered set) cannot
    freeze a tick: work done this tick stops at the budget and resumes next tick from a fair
    cursor. "Unlimited" speed means no user-configured item-rate throttle; it cannot mean an
-   unbounded loop per tick. The exact budget is set from measurements (Q-13 residual detail).
+   unbounded loop per tick. The exact budget is set from measurements (SPD-01/ENG-06/AUT-06).
    Partial stack acceptance returns a remainder; nothing is voided.
 
 Output order is fair rather than "always start from the first type": a busy or temporarily
@@ -494,7 +498,7 @@ The main block, the player terminal and crafting are not throttled by the I/O sp
   as its main, from any distance (ADR-019). An invalid Extender shows structure invalid /
   not-connected rather than guessing. An I/O block face-adjacent to an Extender uses the
   record of the structure's single loaded main; if the structure is invalid or attaches to
-  more than one structure the I/O is inert (Q-14 accepted recommendation for I/O ambiguity).
+  more than one structure the I/O is inert (ADR-018, accepted with Q-14).
 - **Structure changes are event-driven.** Place/break, neighbour updates, chunk load and chunk
   unload trigger re-evaluation of the affected component and cached result. No per-tick scan
   of the multiblock. An I/O block whose structure becomes invalid stops transferring with
