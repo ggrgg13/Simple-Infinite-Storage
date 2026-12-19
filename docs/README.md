@@ -15,7 +15,11 @@ source, build or test yet. Roadmap items marked "done (planning baseline)" recor
 before any implementation. The documents were revised after the first design review: the
 maintainer accepted a number of decisions and added the dedicated I/O block, Extender block,
 configurable copying, record-retention commands, no distance gate and the originality rule.
-Everything still marked Proposed is a recommendation awaiting discussion.
+A second review then fixed I/O input as unconditional insert-only and output as active and
+selector-driven by our I/O block only (no readable inventory for other mods), the creative and
+survival copying mechanisms, and the loaded-main-only Extender rule. It also asked for a
+concrete database data-structure analysis and many-record burst analysis. Everything still
+marked Proposed is a recommendation awaiting discussion.
 
 ## Contents
 
@@ -24,6 +28,7 @@ Everything still marked Proposed is a recommendation awaiting discussion.
 | [`ROADMAP.md`](ROADMAP.md) | Phased plan and live progress tracker. Items have IDs, status and acceptance criteria | Choosing what to do next; before starting a phase |
 | [`DECISIONS.md`](DECISIONS.md) | Decision log (ADR-nnn): accepted requirements and proposed technical decisions, with context, consequences and rejected alternatives | Before reopening a settled question; before changing direction |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Proposed system shape: main storage block, the dedicated I/O block, Extender structures, data model, persistence and failure behaviour, crafting and record lifecycle | Before designing or reviewing any part of the mod |
+| [`STORAGE-ENGINE.md`](STORAGE-ENGINE.md) | Proposed logical database tables, key dictionary, entries, compact in-memory directory, selector access paths, rapid crafting/placing analysis and deletion/garbage collection | Before designing storage, persistence, I/O selectors or benchmarking scale |
 | [`PERFORMANCE.md`](PERFORMANCE.md) | Scaling axes, expected cost of each path, memory model, chunk-ban reasoning and the measurement plan. Targets only — no measurements yet | Before adding a hot path or claiming a performance property |
 | [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md) | Choices waiting for the maintainer, each with a recommended default and alternatives | Before implementing anything a question gates |
 | [`REFERENCES.md`](REFERENCES.md) | Upstream mods cloned for study, pinned commits, verified source findings, and what we borrow or deliberately reject | Before citing AE2/RS behaviour or reopening the persistence design |

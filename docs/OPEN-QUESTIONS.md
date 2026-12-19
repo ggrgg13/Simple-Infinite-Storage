@@ -2,175 +2,147 @@
 
 Choices that still need the maintainer's decision or a spike result. Recommended defaults are
 listed first; until accepted in [`DECISIONS.md`](DECISIONS.md) they are proposals. Questions
-already answered in the design review are kept in the [resolved table](#resolved-in-the-design-review)
-so their history and deciding ADRs are not lost.
+answered in either design review are in the [resolved table](#resolved-in-the-design-reviews)
+with the deciding ADRs. The second review resolved Q-06, Q-13 and Q-14 and left only small
+details plus two new design questions for the I/O milestone.
 
 ---
 
 ## Still open
 
-### Q-06 · Exact semantics of the automation-facing item-handler view (now on the I/O block)
+### Q-12 · What is the copying config switch's default value?
 
-**Status:** Open. The maintainer's reply about "referencing AE2/RS UI, interaction and search"
-is recorded under Q-11 (interface). That is different from this question, which is about the
-programmatic contract pipes and storage buses see at the I/O block. The earlier placement of
-the capability on the main block is superseded: the view now exists only on the I/O block.
+**Status:** Mechanisms are accepted and decided (ADR-016): creative pick-block copies a bound
+block; survival crafts a fresh unbound block with a bound block into two bound blocks of the
+same id; a fresh block has no id until placed; the config switch governs both. Only the
+default value (and final config name) remains.
 
-**Recommended:** everything stored and resolvable is visible and extractable; a per-call
-returned stack never exceeds the item's own maximum stack size; repeated calls move more;
-insertion is accepted through any virtual slot and routed by the stack's identity; simulation
-is exact and consumes no rate allowance; slot identity is stable at least for a server tick /
-view version. Exact 64-bit counts go through the mod's own long-aware API; native AE2/RS
-adapters stay optional and parked.
+**Recommended:** switch **enabled by default**. Survival copying is a requested feature, so it
+should work out of the box; servers wanting strict unique binding can switch it off. When the
+switch is off, the survival copy recipe is unavailable (no item is consumed or voided by a
+disabled recipe), creative pick-block gives no bound copy, and placing a copied id-bearing item
+while another block binds the record is refused visibly with the item left in hand.
 
-- Alternative boundary style: return a large int-saturated stack in one call as AE2's
-  comparable adapter does. Fewer calls for bulk extraction, but a stack larger than its max
-  can surprise or void items in third-party pipes. The automation spike (SPD-03) should test
-  both against real automation.
-- Sub-questions: how slot indices behave when types are added/removed while a pipe iterates;
-  what a caller sees for an unresolvable missing-mod type; how the I/O block's direction mode
-  and rate allowance interact with `simulate` and with a caller retrying.
+- Alternative: switch off by default, opting in per save/pack. Then survival copying only works
+  after enabling it.
+- Turning the switch off later never breaks or splits existing copies.
 
-**Blocks:** ADR-013 boundary, I/O block capability. **Decide by:** after SPD-03 evidence.
-
----
-
-### Q-12 · How does a player create a copy, and what is the config default?
-
-**Status:** Open. Copying itself is accepted (ADR-016); the trigger and default are not.
-
-**Recommended:** a creative-mode pick-block on an existing bound block yields a block item
-carrying the same record id, and only when the copying config is enabled. In survival the copy
-is obtainable only through the existing-id give command (administrator tooling). The switch
-defaults to **off**, so ordinary gameplay keeps exclusive binding until the pack author turns
-copying on; a server can enable it deliberately. Turning it off later stops new copies but
-keeps existing ones working.
-
-- Alternatives: switch defaults to on; copying through the terminal UI (a "copy block" button
-  producing an item) available to survival players when enabled; a crafting recipe involving
-  a bound block. Each has different duplication and balance implications.
-- To confirm: should the give-existing-id command also be refused while the switch is off and
-  the record is already active, or should it be able to recover by producing a copy regardless
-  (recommended: command can always give a block for an unbound/existing id; if copying is off
-  and the record is active, the item still cannot be placed, so it does not bypass exclusive
-  binding).
-
-**Blocks:** ADR-016 mechanics. **Decide before:** record/copying milestone (REC-04). Not needed for the storage engine.
-
----
-
-### Q-13 · I/O block behaviour: passive port, active transfers, direction and speed details
-
-**Status:** Open. The requirements "one bidirectional I/O block, speed adjustable, config
-maximum default unlimited" are accepted (ADR-017). These details are not.
-
-**Recommended design:**
-
-- **Passive capability is the core.** Pipes/hoppers push into and pull out of the I/O block
-  through the standard item handler. Both directions work on the same block. Optional per-face
-  direction restriction is not needed in v1; a block-level setting input / output / both,
-  default **both**, is enough.
-- **Active push/pull is optional, not in the first I/O cut** unless the maintainer wants the
-  block to move items on its own without an external pipe. Some players expect an importer/
-  exporter behaviour (RS-style) from the speed setting; others only need a capability
-  endpoint. Recommend adding an active mode later as a setting on the same block if wanted.
-- **Speed = items per tick, separately adjustable for input and output**, each defaulting to
-  unlimited and each capped by a server config maximum (default unlimited). A per-block GUI
-  sets its values; `0` pauses that direction. The allowance refills each tick and does not
-  bank. A blocked direction does not starve the other.
-- **Passive calls are throttled by the same allowance.** An insert accepts at most the
-  remaining input allowance and returns the rest; an extract yields at most the remaining
-  output allowance. `simulate` consumes nothing. Unlimited removes the throttle entirely.
-- **Unlimited is logical.** One engine count update can move up to the 64-bit amount; a
-  standard capability call is still bounded by the int/stack contract and the item's max stack
-  size. Active transfer to a chest is bounded by the chest and by stack size per operation. We
-  will not loop 9.2×10^18 times in a tick.
-- **Player terminal transfers and crafting are not subject to this automation rate.** They
-  are manual actions and already batch in the UI. Config controls the global cap (and later
-  the copying switch); per-block speeds are data on the I/O block, not items.
-
-**Questions for the maintainer:** (1) is a passive capability port enough for the first I/O
-version, or do you require active pull/push as well? (2) should input and output have separate
-limits as recommended, or one shared limit? (3) is items-per-tick the right unit? The
-recommended defaults can simply be accepted as a batch.
-
-**Blocks:** ADR-017 implementation. **Decide before:** I/O milestone (AUT items). Not before the main block.
-
----
-
-### Q-14 · Structure topology and what exactly becomes invalid on conflict
-
-**Status:** Open. "Extender connects to main, acts as its extension; a structure touching two
-mains is invalid" is accepted (ADR-018). Connectivity and invalidity scope are not specified.
-
-**Recommended:**
-
-- **Connectivity is face adjacency.** An Extender connects to a main or another Extender
-  sharing a face; diagonal/corner contact does not connect. I/O blocks likewise attach through
-  a shared face with a main or a valid Extender.
-- **Validity:** a connected component of main+Extender blocks containing exactly one physical
-  main block is valid. Two or more mains anywhere in the component — even if they are copies
-  of the same record — invalidate the Extender structure. Zero mains means dormant Extenders.
-- **On conflict, Extenders and any I/O attached through them are inert**, but each main block
-  remains usable at its own position (the terminal at the main still works, and an I/O block
-  touching that main directly still works). A misplaced Extender must not confiscate access
-  to two existing storages. The stricter reading — disabling both mains too — is the
-  alternative; "structure invalid" could be read that way, so it needs the maintainer's call.
-- **An I/O block attaches to one structure only.** If it is face-adjacent to Extenders/mains
-  belonging to two different structures, it is invalid/inert as well (same ambiguity rule),
-  unless the maintainer prefers a per-face selection UI. Recommended: invalid, no guessing.
-  If all adjacent blocks belong to one valid structure, it is fine even when it touches
-  several blocks of that same structure.
-- **An I/O block cannot bridge two mains itself** (touching two separate main blocks directly
-  makes it ambiguous). It never becomes a connection edge between storages.
-- Structure change is event-driven and cached; no per-tick scan. I/O on a structure that turns
-  invalid stops transferring (remainders returned, extraction yields nothing) until valid
-  again. UI at an Extender of an invalid structure shows "structure invalid" rather than
-  silently choosing a main.
-
-**Blocks:** ADR-018 mechanics, Extender milestone (EXT items). **Decide before:** Extender
-implementation, after main and I/O are verified.
+**Blocks:** REC-04 behaviour only. **Decide before:** copying milestone; can be changed by a
+one-line config default later if the maintainer changes their mind.
 
 ---
 
 ### Q-15 · Confirmation rules for deleting records and giving blocks
 
-**Status:** Open, low priority (administrative tooling). The existence of list/inspect,
-give-existing-id and explicit delete is accepted (ADR-010).
+**Status:** Open, low priority (administrative tooling). Existence of list/inspect, give
+existing id, and explicit delete is accepted (ADR-010); exact UX not.
 
 **Recommended:**
 
-- `list` shows each record id, type count, stored bytes attributable to it, whether it is
-  currently bound and to how many known block references. No item lists in chat.
-- `give <player> <id>` requires administrator permission, refuses unknown ids, never creates
-  a record, and produces a block item for that id. It works even when no block currently
-  binds the record (the recovery use case). Placement still obeys the copying switch.
-- `delete <id>` requires administrator permission and an explicit confirmation argument for a
-  non-empty record; if blocks still bind it, refuse unless a force argument is given, with a
-  warning that those blocks will become invalid. It never runs automatically. Deleting frees
-  logical records; physical database file size may shrink only after SQLite maintenance.
-- Commands should be namespaced under the mod (exact names at implementation), translated in
-  both languages, and never print the whole inventory.
+- `list` shows each record id, type count, logical data size attributable to it, and best-effort
+  binding count (loaded/known references). No item lists in chat; paginated.
+- `give <player> <id>` requires administrator permission, refuses unknown ids, never creates a
+  record, and produces a block item for that existing id. It does not need the record to be
+  currently bound (recovery use case). Placement still obeys the copying switch: with copying
+  off and the record already active, the item cannot be placed; the command is not a bypass.
+- `delete <id>` requires administrator permission; non-empty requires explicit confirmation;
+  a record with known bound blocks is refused unless forced, with warning that those blocks
+  become invalid. Never automatic.
+- Size is reported as a logical estimate (key bytes plus entry rows plus a share of overhead);
+  physical SQLite page size is not exactly attributable per record. Shrinking the file is
+  optional off-thread maintenance.
+- Commands namespaced under the mod with final names at implementation, translated in both
+  languages, never printing whole inventories.
 
-**Blocks:** not blocking engine or main block work; needed before REC-01..03 are complete.
-Any disagreement can be raised when those items are implemented.
+**Blocks:** not blocking engine or main block work; needed before REC-01..03 complete.
 
 ---
 
-## Resolved in the design review
+### Q-16 · Output selector model: exact semantics, combinations and Create filters
+
+**Status:** Open design question for the I/O milestone. Which selector kinds are wanted is
+accepted (ADR-022): single item, all items, by tag, by list, more complex filters, and later
+Create-style filtering conditions. Their exact semantics and first-version coverage are not
+yet fixed.
+
+**Recommended model to discuss:**
+
+- **One versioned selector per output port, extensible by kind.** Kinds:
+  1. `single exact type` — one stored type including its components, e.g. one specific enchanted
+     book, not every book of that item id.
+  2. `all` — every stored, resolvable type is eligible; fair rotation, no fixed promise of
+     lexical order.
+  3. `item tag` — resolve the tag against live game item tags; every stored type whose item id
+     is in the tag is eligible, regardless of components. Tag reloads (datapack/mod changes)
+     invalidate candidate caches; they do not move or delete items.
+  4. `item list` — an explicit list. Recommended default: entries name item ids (so all
+     component variants of that item are eligible), with an optional exact-component entry
+     where the user wants one specific type. Optionally a blacklist or simple amount conditions.
+  5. `composite` — AND / OR / NOT over conditions such as item id, tag, exact type, component
+     predicate and amount threshold. An arbitrary component predicate may cost O(N) and must
+     run incrementally under the tick budget (ADR-022).
+  6. `Create-style filter` — later optional adapter that interprets Create's filter conditions
+     inside our selector model; only available when Create is installed. The exact set of
+     filter items/conditions must be verified against the pinned Create source first; no
+     implementation is copied.
+- **Output behaviour for eligible types:** in each tick, the I/O block offers stacks of
+  eligible types to the target until the output speed allowance, target acceptance or internal
+  tick work budget stops it; the cursor rotates fairly. If a target refuses a type because it
+  is full, the I/O backs off; it does not delete items or charge them as output. Whether a
+  selector should also carry per-type amount limits or ratios is not required for v1; "output
+  this type at most X per tick" can be added as a later condition if wanted.
+- **One selector per I/O block** is the simple first version. Multiple output rules with
+  different priorities/faces can be a later extension; the stored definition is versioned to
+  allow it.
+- **Create filters** are explicitly a later step after built-in selectors and the optional
+  bridge is verified; do not block first I/O functionality on Create being installed.
+
+**Questions for the maintainer:** which kinds must be in the very first I/O release (all
+built-ins 1–5, or start with 1–4 and a simpler composite)? Should list entries mean item ids by
+default with exact component variants as a special case? Any concrete Create filter behaviour
+you specifically rely on today that we should prioritise when studying it? The recommended
+model can be accepted as a batch.
+
+**Blocks:** AUT selector items; not the storage engine or main block (item-id grouping is built
+anyway for filters).
+
+---
+
+### Q-17 · Input: only push into the I/O block, or also active auto-pull from a source?
+
+**Status:** Open, I/O milestone. Unconditional insertion and insert-only external behaviour are
+accepted (ADR-021). It is clear external automation can push items in. Whether the I/O block
+itself must also pull from an adjacent inventory on its tick is not stated.
+
+**Recommended:** first I/O version implements the **insert-only endpoint**: pipes/hoppers push
+into it, no content exposure. Add an optional **auto-pull mode** later on the same block if the
+maintainer wants hopper-like behaviour without an external pushing pipe. Active pull reads the
+*source* inventory's slots (not our storage) and inserts what it receives unconditionally under
+the same input speed allowance and tick work budget; it stops when the source refuses or the
+budget is spent. It never deletes overflow; excess returns to the source if possible.
+
+**Blocks:** AUT-02 scope. Not blocking the main block; can be decided with Q-16 when the I/O
+milestone begins.
+
+---
+
+## Resolved in the design reviews
 
 | Question | Answer | Deciding record |
 |---|---|---|
-| Q-01 amount ceiling | Signed 64-bit is sufficient; no arbitrary precision. Overflow refused, never wraps. | ADR-009 |
+| Q-01 amount ceiling | Signed 64-bit is sufficient; no arbitrary precision. Overflow refused, never wraps or deletes silently. | ADR-009, ADR-021 |
 | Q-02 database vs RS-style persistence | A database is needed for reliable, scalable persistence; SQLite WAL embedded per save. RS's logical abstraction is enough as a model, its whole-map SavedData persistence is not. Packaging/benchmark spike still gates implementation. | ADR-005, ADR-006 |
-| Q-03 durability timing | Maintainer delegated the timing choice: prioritise not losing items while keeping high I/O throughput. Default group commit with a small bounded loss window and clean-save flush; strict synchronous zero-loss option available. | ADR-007 |
-| Q-04 block break / copy / lost binding | Breaking in any mode including creative keeps the record; block item carries id. Give command only for existing ids. Records never auto-deleted. Copying the same record to multiple locations is supported behind a config switch. | ADR-010, ADR-016 |
-| Q-05 crafting depth | Follow recommendation: ghost 3×3 crafting grid, preview, atomic single and bounded batch crafting with remainders; no pattern auto-crafting. | ADR-012 |
+| Q-03 durability timing | Delegated timing choice: prioritise not losing items while keeping high I/O throughput. Default group commit with small bounded loss window and clean-save flush; strict synchronous zero-loss option available. | ADR-007 |
+| Q-04 block break / lost binding | Breaking in any mode including creative keeps the record; block item carries id. Fresh crafted block has no id until placed. Give command only for existing ids. Records never auto-deleted. | ADR-010 |
+| Q-05 crafting depth | Ghost 3×3 crafting grid, preview, atomic single and bounded batch crafting with remainders; no pattern auto-crafting. | ADR-012 |
+| Q-06 automation-facing capability view | **Superseded/resolved.** No readable virtual-slot inventory is exposed to other mods at all. Input is insert-only; output is active by our I/O block with our selectors; only target acceptance is checked externally. | ADR-021, ADR-022 |
 | Q-07 storage scope | One save, one database, shared across dimensions; never global across saves. | ADR-004 |
 | Q-08 resources | Items only; no fluids/gases/energy for now. | ADR-002 |
 | Q-09 survival cost | As simple and cheap as possible; no power/upkeep/per-use cost; the recipe is the cost. | ADR-002 |
-| Q-10 administration | Commands list records and their data size; inspect; give existing id; explicitly delete unneeded records. No automatic deletion. | ADR-010, Q-15 |
-| Q-11 interface style | Interaction and search follow the patterns players know from AE2 and Refined Storage; original implementation and assets only. Remote opening must work with no distance limit. | ADR-011, ADR-019, ADR-020 |
-| Automation location (new) | Main block exposes no automation item handler. A dedicated bidirectional I/O block is the sole gateway, adjustable speed with configurable maximum defaulting to unlimited. | ADR-013, ADR-017 |
-| Extender structure (new) | Extenders connect to one main, proxy interaction and I/O attachment; a structure touching two mains is invalid. Delivered after the main block is verified. | ADR-018 |
-| Originality (new) | Borrow ideas only; never copy code, assets, text, recipes or distinctive layouts. | ADR-020, AGENTS.md |
+| Q-10 administration | Commands list records and data size; inspect; give existing id; explicitly delete unneeded records. No automatic deletion. | ADR-010, Q-15 |
+| Q-11 interface style | Interaction and search follow patterns players know from AE2 and Refined Storage; original implementation and assets only. No distance limit on opening/using UI. | ADR-011, ADR-019, ADR-020 |
+| Q-12 copying mechanisms | Creative middle-click copies a bound block; survival crafts fresh unbound + bound into two bound blocks of the same id; fresh blocks get an id only when placed; config switch governs copying. Default value remains Q-12. | ADR-010, ADR-016 |
+| Q-13 I/O behaviour | Input unconditional/insert-only; overflow refused (O(1), no deletion); output only by our I/O block using selectors, checking only target acceptance; adjustable speed, config maximum default unlimited. Remaining implementation detail: internal per-tick work budget and exact rate unit/defaults set by measurements; selector UX is Q-16, optional auto-pull is Q-17. | ADR-017, ADR-021, ADR-022 |
+| Q-14 Extender conflicts | Only Extenders and I/O attached through them are prohibited; main blocks always remain usable. Connectivity face adjacency only. Only loaded mains count: exactly one loaded main valid; zero or two-plus loaded invalid; unloaded mains ignored even if another loaded main is then used; confusion accepted as maintainer's stated tradeoff. | ADR-018 |
+| New: data structures and burst placement | Proposed logical database design and many-record burst analysis documented; awaiting discussion/benchmark. | ADR-023, STORAGE-ENGINE.md |
+| Originality | Borrow ideas only; never copy code, assets, text, recipes or distinctive layouts. | ADR-020, AGENTS.md |

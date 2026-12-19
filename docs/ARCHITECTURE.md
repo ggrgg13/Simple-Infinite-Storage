@@ -1,6 +1,6 @@
 # Architecture
 
-> **Status: proposal, revised after the first design review.** Nothing here is implemented or
+> **Status: proposal, revised after the second design review.** Nothing here is implemented or
 > measured. Requirements come from the maintainer and are listed in [`../AGENTS.md`](../AGENTS.md).
 > Decisions are tracked in [`DECISIONS.md`](DECISIONS.md): **Accepted** entries are settled;
 > **Proposed** entries are recommendations still open for discussion. Remaining questions are in
@@ -12,11 +12,13 @@
 A **storage record** is the durable thing: an unbounded collection of item types and amounts
 living in a database in the world save. Blocks are **views onto records**, never containers.
 The main storage block gives a player a paged terminal and a crafting table; it exposes no
-automation inventory. A separate **I/O block** is the only way pipes, hoppers and other mods
-insert or extract automatically. An **Extender block** later lets one storage structure be
+automation inventory. A separate **I/O block** is the only automation gateway: other mods may
+push items into it unconditionally, and output happens only when **our** I/O block chooses
+what to send under a selector/filter and finds a target inventory willing to accept it. Other
+mods never enumerate what is stored. An **Extender block** later lets one storage structure be
 reached through more blocks, so the main block, its extenders and attached I/O blocks all act
-on the same record without ambiguity. Every path goes through one server-authoritative
-**storage engine**, which is the only component allowed to change items.
+on the same record. Every path goes through one server-authoritative **storage engine**, which
+is the only component allowed to change items.
 
 Keeping item payloads out of blocks is what makes contents harmless to chunks. Keeping every
 path behind one engine is what makes reliability and performance tractable. Putting automation
@@ -36,22 +38,31 @@ scans neighbouring blocks.
 - Durable record identity: breaking the block, including in creative, never deletes data;
   commands inspect/list records, give a block bound to an existing id, and delete a record only
   on explicit confirmation.
-- Config-switchable copying of a block bound to the same record, so one storage can exist in
-  several places at once.
+- A freshly crafted block has no id until placed. Config-switchable copying: creative
+  pick-block returns a bound copy; survival copying crafts a fresh unbound block with a bound
+  block into two bound blocks of the same id.
 - No automation capability on the storage block. No I/O block or Extender yet.
 
-**Second milestone — the I/O block (accepted requirement; details partly open).**
+**Second milestone — the I/O block (accepted behaviour; some UX details open).**
 
-- A separate block is the only automation gateway for input and output, in both directions.
-- Standard item-handler capability for pipes/hoppers; all operations automation needs.
+- A separate block is the only automation gateway for input and output.
+- **Input is unconditional and insert-only from automation's point of view.** Items offered to
+  it go straight into the storage, with no filter and no exposure of what is stored. Only a
+  64-bit overflow can prevent acceptance; the excess is refused rather than deleted.
+- **Output is decided only by our I/O block.** Its own selectors choose a single item, all
+  items, items by tag, by list, by more complex filters, and later Create-style filter
+  conditions. The only thing checked on the other side is whether the target inventory accepts
+  an item. No external mod reads or pulls arbitrary stored contents.
 - Adjustable transfer speed per block; a global config sets the maximum, default unlimited.
+  Active output is still bounded per tick by target acceptance and an internal work budget.
 
 **Third milestone — the Extender block (accepted requirement; details partly open).**
 
 - Extenders connect to one main block and act as its extension: they can be interacted with
   like the main block and I/O blocks can connect to them.
-- A structure that touches two main blocks is invalid, so nothing can ambiguously proxy two
-  storages.
+- Only **loaded** main blocks count. An Extender structure with exactly one loaded main is
+  valid; zero or two or more loaded mains make Extenders and their I/O invalid. Main blocks
+  themselves are never disabled. Connectivity is face adjacency.
 
 **Out of scope for now (proposed):** fluids, gases, energy or other non-item resources;
 multiple different storages connected as one logical network; cables, channels, power or
@@ -61,20 +72,21 @@ moving the database to an external service. These are parked in [`ROADMAP.md`](R
 ## Component boundaries
 
 ```
-   player terminal / crafting                    other mods, pipes, hoppers
-              │                                            │
-              │ paged queries, intents                     │ standard item capability
-              ▼                                            ▼
-   ┌─────────────────────┐                       ┌──────────────────────┐
-   │ menu + crafting     │                       │      I/O block       │
-   │ (server-side)       │                       │ direction + rate cap │
-   └──────────┬──────────┘                       └──────────┬───────────┘
-              │                                             │
-              └──────────────────────┬──────────────────────┘
+   player terminal / crafting          other mods: push items in     target inventories
+              │                                  │                   (any mod's container)
+              │ paged queries, intents           │ insert-only             ▲  ▲
+              ▼                                  ▼                         │  │
+   ┌─────────────────────┐          ┌───────────────────────────┐          │  │
+   │ menu + crafting     │          │         I/O block         │──────────┘  │
+   │ (server-side)       │          │ input: unconditional      │  output:    │
+   └──────────┬──────────┘          │ output: our selectors     │  try insert │
+              │                     │ rate + tick work budget   │─────────────┘
+              │                     └─────────────┬─────────────┘  (checks target acceptance)
+              └──────────────────────┬────────────┘
                                      ▼
                           ┌──────────────────────┐
                           │    storage engine    │  one authority per server
-                          │ identity · amounts   │  simulate · mutate · query
+                          │ identity · amounts   │  insert · extract · craft · filter
                           │ directory · journal  │  atomic operations
                           └───────┬──────┬───────┘
                    persistence    │      │   lifecycle / binding
@@ -89,11 +101,12 @@ moving the database to an external service. These are parked in [`ROADMAP.md`](R
 |---|---|---|
 | Main storage block | A fixed-size binding to one record; terminal/crafting entry point | Hold stacks, counts, type lists, cached pages; expose an automation item handler |
 | Extender block | Structure membership only, derived from connected main/other extenders | Hold items or a record of its own; proxy for two mains |
-| I/O block | Attachment to one valid structure, direction/rate settings, automation-facing capability view | Hold items, become a second store, or operate when its attachment is invalid |
+| I/O block | Attachment to one valid structure, input acceptance, output selectors/speed, insertion checks on targets | Hold items as a second store, let outsiders enumerate storage, or operate when its attachment is invalid |
 | Storage engine | Authoritative contents, identity, amount arithmetic, in-memory directory, transactions, recovery | Let any caller mutate its state behind its back |
 | Persistence worker | Durable commits, group commit, checkpointing, loading, integrity checks | Decide game rules or mutate the live view directly |
 | Menu and crafting | Turn player intent into engine operations and render returned pages | Cache the whole inventory or treat a local copy as authoritative |
-| Capability view | Present engine operations in the shape automation expects, with rate limiting | Keep its own items or lose/duplicate items at the int boundary |
+| Input face | Accept offered stacks into the engine unconditionally, within speed allowance | Expose stored contents or hold items of its own |
+| Output engine | Choose candidates by selector, ask target inventories to accept stacks, respect rate and tick budget | Let a target or pipe drive selection, or spin without bound |
 | Optional compatibility adapters (later) | Translate a specific mod's native contract to the engine | Be required for the block or I/O to work |
 
 ## Data model
@@ -112,16 +125,18 @@ moving the database to an external service. These are parked in [`ROADMAP.md`](R
   refused and returned to the caller as remainder. One type has one amount; there is no
   per-record capacity.
 - **Operation** — insert, extract or a compound operation such as crafting consumption or a
-  bulk transfer. Every mutating operation has an exact simulation that changes nothing, and a
-  real execution that applies wholly or not at all. Partial success is expressed as the
-  unaccepted remainder, never as a false success.
-- **Virtual slot** — automation's view of one stored type at an I/O block. It is not a
-  container slot and has no capacity of its own. Its index lets a caller name a type for
-  reading or extraction; it is not where items live.
+  bulk transfer. Engine mutations have an exact simulation that changes nothing and a real
+  execution that applies wholly or not at all. Where an external boundary can accept only
+  part of an offer (a nearly full inventory, a 64-bit overflow, a rate allowance), the
+  unaccepted remainder is returned honestly, never reported as success.
+- **Output selector** — our I/O block's own description of which stored types it may output
+  and how they are chosen: single item, all items, item tag, item list, composite predicates,
+  later Create-style conditions. It is evaluated by our engine/I/O; it is not an inventory
+  interface shown to other mods.
 - **Structure** — a connected component of main and Extender blocks considered together.
   Details of connectivity and invalidity are below.
-- **I/O attachment** — the valid structure an I/O block is adjacent to. The I/O block is a
-  port into that structure's record, not a member with its own contents.
+- **I/O attachment** — the valid structure an I/O block is face-adjacent to. The I/O block is
+  a port into that structure's record, not a member with its own contents.
 
 ## The storage engine
 
@@ -146,14 +161,17 @@ A record need not be in memory. It is loaded when its block becomes relevant and
 evicted when idle or its chunk unloads, because the database — not the block entity — is the
 durable home. While a record is loading or unavailable, reads must not pretend it is empty and
 writes must not be silently dropped. The UI shows loading/unavailable. Automation gets a
-defined not-ready outcome: insertion returns its remainder, extraction returns nothing. The
-engine exposes readiness separately from emptiness.
+defined not-ready outcome: insertion returns its remainder and output pauses. The engine
+exposes readiness separately from emptiness.
 
 The proposed in-memory footprint is a **compact directory for loaded records only**:
-fingerprint, amount and a location handle per type; full keys and payloads stay on disk. Point
-access and virtual-slot access are direct. Memory is still linear in the number of distinct
-types of loaded records — nothing makes random access to N types free — so the per-type
-constant must be small, bounded and evictable. [`PERFORMANCE.md`](PERFORMANCE.md) treats the
+fingerprint, amount, key handle and item-id handle per type; full keys and payloads stay on
+disk. Point access is direct and the item-id handle lets tag/list filters reach only matching
+types. Because no external mod enumerates contents, this directory no longer needs stable slot
+indices or full key bytes. Memory is still linear in the number of distinct types of loaded
+records — so the per-type constant must be small, bounded and evictable. Empty records have an
+empty directory. The database tables, in-memory layout and access paths are detailed in
+[`STORAGE-ENGINE.md`](STORAGE-ENGINE.md); [`PERFORMANCE.md`](PERFORMANCE.md) treats the
 cold-load cost as a spike question, not as solved.
 
 ### Persistence: why a database, and why not Refined Storage's way
@@ -239,11 +257,14 @@ better than an acknowledged operation that vanished or forked into a duplicate.
 ## Block identity, retention and commands (accepted, ADR-010 / ADR-016)
 
 The main block entity's saved data is tiny and constant-size: binding state and the record id
-it points to. Everything else is in the database.
+it points to. Everything else is in the database. A **freshly crafted block item carries no
+id at all**; it is just an unbound storage block. An id comes into existence only when such a
+block is placed.
 
-- **Placing** a fresh crafted block creates a new empty record with a unique id and binds the
-  block to it. Placing a block item that already carries an id binds that existing record —
-  this is how a storage is moved or restored.
+- **Placing a fresh block** generates a new unique record id, creates the empty record and
+  binds the block to it. Two fresh blocks placed separately get two different records.
+- **Placing a block item that already carries an id** binds that existing record — this is how
+  a storage is moved, restored or deliberately copied.
 - **Breaking**, by a player in any game mode including creative, or by any other cause, drops
   the block item carrying the record id. The record and its items stay in the database. There
   is no "creative break deletes contents" path. (The exact tool/loot behaviour for explosions,
@@ -271,15 +292,29 @@ The maintainer requires that a storage block can be copied so the same storage e
 multiple places simultaneously, controlled by a config switch. A copied block carries the same
 record id; every copy reads and writes the same record. There is still one record and one
 engine authority, so "two blocks" never means two inventories that must be synchronised.
+Two player-facing ways to copy are accepted:
+
+1. **Creative mode pick-block** on a placed, bound storage block yields a block item carrying
+   that same record id.
+2. **Survival copying by crafting:** a fresh, never-placed block (no id) crafted together with
+   a bound block (has an id) produces **two bound blocks with that same id**. The bound
+   original is not consumed into a single result; the recipe turns the pair into a pair of
+   copies. Two fresh blocks do not copy anything — placing them later makes two new records.
+   A bound item with other ingredients/recipes is not implied. This is a custom recipe that
+   matches the presence of the id component, to be implemented and tested when copying is
+   built. Crafting the pair does not touch the database; only placing a result binds a block.
 
 The previous draft's rule "a record is bound to at most one active block" is therefore
 **replaced**: exclusive binding is only the behaviour when copying is disabled. With copying
 enabled, multiple active main blocks may bind the same record deliberately. When copying is
 disabled, an attempt to place a copied id-bearing item while another block already binds that
 record is refused visibly and the item remains in hand; it never silently creates a new record
-or forks contents. How a copy is produced in game (creative pick-block, a command, a UI action)
-and the switch's default value are Q-12. Turning the switch off later stops new copies being
-made; existing copies are not destroyed or turned into separate stores.
+or forks contents. The config switch governs both copy routes; its default value is the only
+part of Q-12 still open (recommendation: enabled by default, since survival copying is a
+requested feature; turning it off gives strict exclusive binding). Turning the switch off
+later stops new copies being made; existing copies are not destroyed or turned into separate
+stores. The give-existing-id command (ADR-010) is administrator recovery tooling and is not
+the survival copy route.
 
 ## Player interface and crafting (accepted direction, ADR-011 / ADR-012 / ADR-019)
 
@@ -324,105 +359,151 @@ auto-crafting. Recipes needing a real catalyst in the grid cannot be ghost-craft
 reported honestly. Recipe lookup must be indexed/cached so modpack-sized recipe tables do not
 lag each keystroke.
 
-## Automation: the I/O block (accepted requirement, details open)
+## Automation: the I/O block (accepted behaviour, second review)
 
-### Main block exposes nothing to automation
+### Main block and Extenders expose nothing to automation
 
-The storage block and Extenders do not provide the item-handler capability and do not accept
+The storage block and Extenders do not provide an item-handler inventory and do not accept
 hopper/pipe transfers directly. A hopper beneath a main block sees no inventory. The player
-terminal and crafting are not automation and keep working on the main block. This is the
-maintainer's explicit model: storage itself performs no automation I/O; a dedicated port does.
+terminal and crafting are not automation and keep working on the main block. All automation
+passes through a dedicated I/O block.
 
-### One bidirectional I/O block
+### Input: unconditional, insert-only, never exposes stored contents
 
-The I/O block is the only automation gateway. A candidate design, with open details in Q-13:
+Other automation may **push** items into the I/O block. From its side the block is an
+insert-only endpoint: offer a stack, get back only the remainder that could not be stored.
+It does not publish the storage's types, counts or a readable inventory. How many empty
+placeholder slots a standard item handler must report to satisfy pipes is an implementation
+detail to verify in the I/O boundary spike; no slot ever exposes a stored type or amount.
 
-- **Connection.** It attaches to a main block or an Extender directly adjacent to it (face
-  adjacency proposed) and enters the record through that structure. An I/O block not attached
-  to exactly one valid structure is inert: it holds/returns no items and does not create a
-  record. Whether an I/O block touching two structures is invalid or has a chosen governing
-  face is Q-14 (recommended: invalid, same ambiguity rule as Extenders).
-- **Both directions, one block.** It supports input (insertion) and output (extraction) for
-  automation. Proposed: a block-level direction setting — input only, output only, or both
-  (default both) — with per-direction speed limits. It never needs a second block to do the
-  other direction.
-- **Automation-facing capability.** Passive standard item-handler behaviour on its faces:
-  insert, extract, simulate, enumerate/read slots, with the same identity-routed insertion and
-  virtual-slot semantics proposed earlier (ADR-013 / Q-06). This is what hoppers, pipes and
-  storage buses use to push into or pull from the storage. The earlier plan's "capability on
-  every face of the main block" is **replaced**: the adapter now lives on the I/O block only.
-- **Active push/pull, if wanted.** Some automation expects a block to pull from or push into
-  neighbouring inventories on its own tick. Whether the I/O block must also do this, or is
-  only the capability endpoint pipes interact with, is Q-13. Passive capability is the
-  recommended must-have; active transfer can be added as a mode on the same block without
-  changing the architecture.
-- **Adjustable speed, configurable ceiling, default unlimited.** Each I/O block's transfer
-  speed can be changed (proposed via its UI). A server config caps the maximum any block may
-  use; its default is unlimited. The proposed interpretation: speed is measured in items per
-  tick, separately for input and output, and is a throttle on automation transfers through that
-  block; unused allowance does not accumulate. Default unlimited imposes no artificial delay.
-  What "unlimited" can mean physically is set out next.
-- **Unlimited is a limit on logical quantity, not a promise to materialise unlimited stacks.**
-  The engine can move the entire amount (up to the 64-bit data limit) as one count change. An
-  insertion/extraction call at the standard capability boundary still deals in int amounts and
-  stacks, so each call is bounded by what the caller offers or requests and by the item's max
-  stack size; the caller can call again. An active pusher feeding a chest is bounded by how
-  much the chest can take and by stack size. "Unlimited speed" means our block adds no throttle
-  below the data structure's limit — not that nine quintillion items physically pass through a
-  pipe in one tick.
-- **Rate accounting is exact.** When a limit is active, an insert accepts at most the remaining
-  input allowance and returns the rest; an extract yields at most the remaining output
-  allowance. Simulation never consumes allowance. Player terminal transfers and crafting are
-  not automation I/O and are not throttled by this setting (the UI already bounds them by
-  clicks and batches).
+- **No filter on input.** Every item offered is accepted under its exact complete identity,
+  whatever it is and whether or not it was already stored. Input does not read, enumerate or
+  compare against the stored set beyond locating the same type to add to its amount.
+- **Only the 64-bit ceiling can refuse anything.** If adding a stack would pass the chosen
+  maximum for that type, the excess is refused and returned as remainder; the stored amount
+  does not change (ADR-021). Refusing is O(1) — the engine already computes the legal
+  addable amount for overflow-safe arithmetic — and destroys nothing. Deleting the excess
+  would also be O(1) but would silently void items, so it is rejected as the default. This
+  case is practically unreachable.
+- **Input speed limit** is the configured input allowance in items per tick, separate from
+  output. An insert accepts at most the remaining allowance and returns the rest. A finite
+  limit never deletes the refused part. Default unlimited performs no rate refusal.
+- **Not-ready is honest.** If the record is loading, unavailable, or the I/O attachment is
+  invalid, the insert returns its offered remainder. It never acknowledges items into a void
+  or fabricates success.
+- **Pushing is the confirmed input path.** Whether the I/O block should additionally pull
+  automatically from an adjacent inventory is Q-17; it can be added as an optional mode
+  without changing the insert semantics above.
 
-### The capability view and its honest limits (still Q-06)
+### Output: only our I/O block chooses what to send
 
-- All stored, resolvable types are visible and extractable through the I/O block's capability.
-  Unresolvable types keep their place but read as empty to a generic caller until resolved.
-- **Insertion is routed by the offered stack's identity**, not by whether a matching slot
-  already exists: a pipe pushing a new type has no pre-existing slot for it. Extraction names
-  the type shown at the slot. Simulation is exact for both.
-- **Counts are 64-bit inside, 32-bit at the standard boundary.** Recommended: a read or
-  per-call extract returns at most the item's own maximum stack size, never a truncated,
-  wrapped or oversized stack; repeated calls move more. AE2's comparable adapter instead
-  saturates to a large int stack; that is the alternative Q-06 asks the automation spike to
-  compare. Full exact amounts remain available through the mod's own long-aware API.
-- **The view holds no items and does no work when idle.** Invalid attachment, loading or
-  eviction yields defined not-ready outcomes, never a fabricated empty inventory that loses
-  inserts.
-- **A third-party full scan is still O(N) in that mod.** Since lists and pipes enumerate every
-  slot of every inventory they target, a storage with N types read by such a consumer costs N
-  iterations of the consumer's loop. We cannot make that loop free. With I/O behind a separate
-  block, at least the main block itself is never enumerated and only the storages a pipe
-  actually attaches to through I/O are involved. Our own per-slot cost stays constant and our
-  code never initiates the scan. Optional native adapters for long-aware mods remain parked.
+The I/O block offers **no extraction or content-listing capability** to other mods. There is no
+virtual-slot mirror of the storage. This is the maintainer's deliberate reversal of the first
+draft's readable capability view (ADR-022), to eliminate the case where another mod's loop
+enumerates a huge storage every tick: that loop simply cannot happen because the storage's
+contents are never presented as an inventory.
 
-## Extenders: one structure, one main block (accepted requirement, details open)
+Output is an active operation of our I/O block:
 
-- Extenders connect to a main block and form one **structure** with it. The proposed rule is
-  face adjacency: an Extender connects when face-adjacent to a main block or to another
-  Extender already in the structure. Extenders do not form a storage on their own.
-- **Valid structure = a connected component containing exactly one main block.** Every Extender
-  in it is an extension of that main. It can be right-clicked to open the same storage UI (any
-  distance, as with the main block) and I/O blocks adjacent to it attach to the same record
-  just as if they touched the main block.
-- **A component containing two or more main blocks is invalid.** This holds for any two
-  physical main blocks, proposed even if they are copies bound to the same record: the problem
-  is structural ambiguity, not different data. Extenders in such a component proxy for nobody;
-  any I/O block attached through them is inert. The recommended treatment of the main blocks
-  themselves is that each remains independently usable at its own position — a misplaced
-  Extender must not make two existing storages lose access — but "structure invalid" could
-  also be read as disabling the whole component. That scope is Q-14; either way no Extender
-  may ever choose a winner or service both.
-- An Extender component with no main block is dormant/invalid until connected.
+1. **Selector.** Our own configuration decides which stored types are eligible and how they
+   are chosen. A single I/O block can be configured with one of these selector kinds, or a
+   composite where supported (semantics in Q-16):
+   - a **single item** (one exact stored type, including its components);
+   - **all items** (no filter; every stored type is eligible, fairly over time);
+   - **by item tag** (for example all items in a tag; resolved against the running game's
+     item tags, so datapack/mod tag changes are respected);
+   - **by list** (an explicit allow-list of items/types, optionally with blacklist or amount
+     conditions);
+   - **more complex filters** — combinations (and/or/not), conditions on item id, tags,
+     components and/or amounts;
+   - **Create-style filter conditions** later, through an optional compatibility adapter that
+     interprets the filtering semantics Create provides. Exact supported filter items and
+     APIs must be verified against the pinned Create source before implementation; no Create
+     code is copied. Without Create installed, this selector kind is simply unavailable; the
+     base filters still work.
+2. **Candidates from the engine.** The selector is evaluated inside our engine/I/O over stored
+   entries, never by exposing entries to a third party. Cost depends on the selector kind:
+   exact single item is a direct lookup; tag/list use the item-id grouping to reach only
+   matching stored types; "all" uses a fair cursor; arbitrary component predicates may have to
+   examine all N types, but incrementally across ticks, never as one blocking scan. Details
+   and indexes are in [`STORAGE-ENGINE.md`](STORAGE-ENGINE.md).
+3. **Target acceptance is the only external question.** For a candidate, our I/O block asks the
+   configured target inventory (a face or set of faces pointing at another block's item
+   handler) whether it can take the stack, using normal simulated insertion where the target
+   supports it, and actually inserts only when it accepts. If the target refuses that type or
+   is full, nothing is extracted from storage for it; the engine amount changes only for items
+   the target actually accepted. The target mod is never asked what we store — only to accept
+   a concrete stack we offer. Player inventory is not an output target unless explicitly
+   configured as one.
+4. **Amount, rate and tick safety.** For each accepted stack the engine decrements storage
+   atomically with delivering it to the target. Output speed is the configured output
+   allowance in items per tick. Separately, the output loop has a bounded per-tick work budget
+   so that a target which appears to accept unlimited stacks (or a huge filtered set) cannot
+   freeze a tick: work done this tick stops at the budget and resumes next tick from a fair
+   cursor. "Unlimited" speed means no user-configured item-rate throttle; it cannot mean an
+   unbounded loop per tick. The exact budget is set from measurements (Q-13 residual detail).
+   Partial stack acceptance returns a remainder; nothing is voided.
+
+Output order is fair rather than "always start from the first type": a busy or temporarily
+blocked type cannot starve every later type forever, and an interruption or reload may resume
+from another type, which changes only *when* something is output, never *whether* an item is
+lost or duplicated. A target that refuses everything is retried with backoff, not in a hot
+spin. Rate allowances and cursors are volatile, not correctness state.
+
+### Why this removes the external-scan problem
+
+The previous design had to admit that a third-party pipe scanning every slot would cost O(N)
+in that mod. Here no third-party mod is given the N slots to scan: the only automation I/O is
+insertion into our block (bounded by what the caller pushes) and our own output loop (bounded
+by the selector, target acceptance, rate and tick budget). The cost of listing or filtering
+stored types is now ours to control and measure. The trade is that other mods cannot use an
+infinite storage as a generic "pull any item I want this tick" source; output is configured
+through our I/O block, exactly as the maintainer specified.
+
+### Settings and persistence
+
+Direction enable flags, speeds and selectors are settings of the I/O block, stored as a small
+port record in the database keyed by a port id, not in the block entity's chunk data — filter
+lists and nested conditions can be arbitrarily long. See [`STORAGE-ENGINE.md`](STORAGE-ENGINE.md).
+The main block, the player terminal and crafting are not throttled by the I/O speeds.
+
+## Extenders: loaded mains decide (accepted behaviour, second review)
+
+- **Connectivity is face adjacency only**, accepted. An Extender connects to a face-adjacent
+  main block or Extender; corners and diagonals do not connect. Extenders do not form a storage
+  on their own.
+- **Only loaded main blocks count.** For each connected component of main+Extender blocks, look
+  at how many *loaded* main blocks it contains:
+  - exactly one loaded main → every Extender in the component is valid and is an extension of
+    that main;
+  - zero loaded mains (including a component whose main block exists in an unloaded chunk) →
+    all Extenders in it are invalid;
+  - two or more loaded mains → all Extenders in that component are invalid.
+  A main block that is not loaded is ignored completely for this count, even if it physically
+  touches the structure. The maintainer accepts the resulting behaviour: if two mains meet at
+  an Extender structure and only one is loaded, the loaded one is used; when the other chunk
+  loads too, the Extender becomes invalid; if one unloads later and exactly one remains
+  loaded, the remaining one is used. Any confusion from this is explicitly not the mod's
+  responsibility. There is still no arbitrary tie-break among two *loaded* mains — that is the
+  invalid case.
+- **Only Extenders and I/O are disabled on conflict, never main blocks.** The maintainer
+  accepts disabling Extenders and any I/O attached through them, but each main block remains
+  independently usable at its own position: its terminal works and an I/O block touching that
+  main directly still works. A misplaced Extender cannot lock two existing storages.
+- **Extender interaction.** A valid Extender can be right-clicked to open the same storage UI
+  as its main, from any distance (ADR-019). An invalid Extender shows structure invalid /
+  not-connected rather than guessing. An I/O block face-adjacent to an Extender uses the
+  record of the structure's single loaded main; if the structure is invalid or attaches to
+  more than one structure the I/O is inert (Q-14 accepted recommendation for I/O ambiguity).
+- **Structure changes are event-driven.** Place/break, neighbour updates, chunk load and chunk
+  unload trigger re-evaluation of the affected component and cached result. No per-tick scan
+  of the multiblock. An I/O block whose structure becomes invalid stops transferring with
+  honest remainder/no-extract outcomes until valid again. A cached Extender→record mapping is
+  invalidated whenever membership or main load state changes, so the loaded-main rule is
+  always what decides.
 - Extenders hold no items, no record id and no independent binding. Breaking an Extender drops
-  an ordinary Extender item and changes the topology; it never loses storage data. Placing or
-  breaking blocks or chunk load triggers structure re-evaluation; the result is cached so no
-  per-tick traversal of the structure is needed. I/O attached to a structure that becomes
-  invalid stops transferring and reports not-ready until it is valid again.
-- Extenders are delivered after the main block and its I/O, in their own milestone, not
-  smuggled into the main block's implementation.
+  an ordinary Extender item and only changes topology; storage data is never affected.
+- Extenders are delivered after the main block and its I/O, in their own milestone.
 
 ## Originality (accepted, ADR-020)
 
@@ -447,5 +528,13 @@ generators, recipes or distinctive screen layouts. See the originality section i
   block, so automation only ever encounters the port and its rate limit.
 - **Two blocks for import and export:** rejected; the maintainer requires one I/O block that
   handles both directions and all automation needs.
-- **Extender choosing the nearest main block:** rejected; ambiguity makes structure invalid
-  instead of silently guessing.
+- **Readable virtual-slot item handler on the I/O block:** the first draft's design; reversed
+  after the second review. It would let any pipe scan every stored type and decide extraction
+  itself, which is the external performance problem the maintainer wants excluded. Output is
+  now active and selector-driven; only input is an insert-only external capability.
+- **Deleting overflow items to make input cheap:** rejected as default; refusing the excess is
+  equally O(1) and never destroys an item.
+- **Extender choosing the nearest or first loaded main block:** rejected; with two loaded mains
+  the structure is invalid, and only the case of exactly one loaded main is resolved.
+- **Extender conflict disabling main blocks too:** rejected by the maintainer; only Extenders
+  and I/O attached through them are prohibited, main blocks stay usable.

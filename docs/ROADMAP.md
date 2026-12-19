@@ -1,6 +1,6 @@
 # Roadmap
 
-**Initial plan, revised after the first design review.** This is the live progress tracker for
+**Initial plan, revised after the second design review.** This is the live progress tracker for
 Simple Infinite Storage: NeoForge 1.21.1, a storage block with unlimited item capacity/types and
 a crafting table, backed by a save-scoped database, with automation only through a dedicated I/O
 block and reach extended later by Extender blocks. Only the planning baseline is done; nothing
@@ -17,13 +17,13 @@ still gates each phase.
 | 0 | Planning baseline | 4 | 4 | **Done** |
 | 1 | Feasibility spikes & remaining decisions | 4 | 0 | Next |
 | 2 | Scaffold & walking skeleton | 4 | 0 | Planned |
-| 3 | Storage engine core | 6 | 0 | Planned — gated by Phase 1 |
+| 3 | Storage engine core | 7 | 0 | Planned — gated by Phase 1 |
 | 4 | Main block interface & crafting | 4 | 0 | Planned |
 | 5 | Records, commands & copying | 4 | 0 | Planned |
-| 6 | I/O block (sole automation gateway) | 5 | 0 | Planned — after main block verified |
+| 6 | I/O block (sole automation gateway) | 6 | 0 | Planned — after main block verified |
 | 7 | Extender block | 4 | 0 | Planned — after I/O verified |
 | 8 | Hardening, scale & release | 5 | 0 | Planned |
-| — | **Total** | **40** | **4** | |
+| — | **Total** | **42** | **4** | |
 
 Effort: **S** ≤ 1 h · **M** ≈ half a day · **L** ≥ 1 day (rough planning estimates; spikes are
 research, not commitments).
@@ -68,8 +68,11 @@ no copied Create/Sable-specific rules.
 Write the proposed architecture and split the engineering record into roadmap, decisions,
 architecture, performance model, open questions and references. Docs describe decisions,
 reasons, constraints and plans; they do not mirror code or contain low-level design. Revised
-after the design review to add the I/O block, Extenders, copying, record commands, no distance
-gate and the originality rule.
+after the first design review to add the I/O block, Extenders, copying, record commands, no
+distance gate and the originality rule. Revised again after the second review: insert-only
+unconditional input, active selector-driven output with no readable inventory for other mods,
+creative and survival crafting copy mechanisms, loaded-main-only Extender validity, and the new
+[`STORAGE-ENGINE.md`](STORAGE-ENGINE.md) data-structure analysis.
 
 ### FND-03 · Clone and study AE2 and Refined Storage — **S**
 - [x] **Status** — done (planning baseline)
@@ -84,7 +87,8 @@ contents in item components, RS in world-scoped SavedData; neither is an externa
 
 Write this roadmap and [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md) so the maintainer can discuss
 scope and implementation order before anything is built. Incorporated the maintainer's answers
-to Q-01..Q-11 and the new I/O block / Extender requirements into the revised plan.
+to Q-01..Q-11 and the new I/O block / Extender requirements into the revised plan; incorporated
+the second review's answers and new data-structure and burst-placement analysis.
 
 ---
 
@@ -95,8 +99,9 @@ throwaway or test-only code, not the mod's architecture. Each ends with a writte
 decision update and a recommendation.
 
 **Gates:** the scaffold (Phase 2) may start once the maintainer has confirmed the revised plan
-and SPD-01/SPD-02 have a viable direction. Q-06, Q-12, Q-13, Q-14 and Q-15 may stay open while
-the main block is built, but each gates its own phase. Full engine work waits for SPD-01.
+and SPD-01/SPD-02 have a viable direction. Q-12 (only the copy switch default), Q-15, Q-16
+and Q-17 may stay open while the main block is built, but each gates its own milestone. Full
+engine work waits for SPD-01.
 
 ### SPD-01 · Storage-engine spike: SQLite packaging, crash and scale — **L**
 - [ ] **Status** — todo
@@ -111,7 +116,9 @@ cold directory load for 10k / 100k / 1M (and if feasible 10M) synthetic types wi
 large keys; watch heap and WAL growth. If SQLite specifically fails packaging or performance,
 document why and evaluate a pure-Java embedded alternative under the same criteria. Record
 hardware and raw numbers in [`PERFORMANCE.md`](PERFORMANCE.md) or an appendix; set the commit
-window/queue bounds for ADR-007.
+window/queue bounds for ADR-007. Also validate the logical schema in
+[`STORAGE-ENGINE.md`](STORAGE-ENGINE.md) enough to catch a fundamental flaw: batched record
+creation, key dictionary + entry rows, and 64-bit boundary writes.
 
 **Acceptance:** a documented go/no-go with measured evidence and a packaged-dependency method
 that works in the real mod environment. "Works in a plain main method with an unbundled jar"
@@ -133,26 +140,29 @@ written finding that changes the identity design.
 ### SPD-03 · I/O boundary spike — **M**
 - [ ] **Status** — todo
 
-Prototype the virtual-slot item handler over a fake engine with one type per slot, as the
-future I/O block would expose it. Exercise it with a vanilla hopper-like caller and at least
-one real pipe/storage-bus style automation mod available for 1.21.1 (candidates: Pipez, AE2
-storage bus, RS importer; confirm availability before promising one). Test insertion of a new
-type, insertion of an existing type, types appearing/removing during iteration, extraction of
-more than one stack, simulation, stacks with max size 1, and rate-limited calls returning
-partial results. Compare capped-per-call stacks against saturated-int stacks (Q-06). Record
-what third-party loops actually do and per-call cost.
+Prototype the reversed I/O boundary over a fake engine. (a) **Insert-only endpoint:** a
+standard item handler shaped so pipes/hoppers can push any stack into our I/O without ever
+reading stored types or amounts; get a hopper-like caller and at least one real pipe mod
+available for 1.21.1 to push new and existing types, including rate-limited partial acceptance
+and max-stack-1 items. Confirm what slot count/placeholder contents different callers need and
+that none of them can extract a stored type. (b) **Output target check:** have a small active
+output loop offer stacks to real target inventories (chest, hopper, a modded storage) and
+verify acceptance/refusal behaviour, remainder handling and that targets are never asked to
+list our storage. Record observed behaviour and per-call cost.
 
-**Acceptance:** observed behaviour with real automation, a chosen slot/insertion contract and
-an honest statement of what generic automation can and cannot read cheaply.
+**Acceptance:** observed behaviour with real automation for push-in and push-out, an
+insert-only handler contract that works without exposing contents, and an honest statement of
+what external mods can and cannot do at the I/O boundary.
 
 ### SPD-04 · Confirm the remaining design choices with the maintainer — **S**
 - [ ] **Status** — todo
 
-Walk through the still-open questions Q-06 (automation boundary), Q-12 (how copying is
-triggered and its default), Q-13 (I/O modes and rate details), Q-14 (Extender topology and
-invalidation scope) and Q-15 (delete/give confirmation). Accept, amend or delegate each; update
-ADR statuses. Q-06 need not block the main block; Q-13 and Q-14 must be settled before their
-blocks are implemented. This is a discussion milestone, not coding.
+Walk through the still-open questions: Q-12 (copy switch default only; mechanisms are
+accepted), Q-15 (delete/give confirmation defaults), Q-16 (selector coverage and exact
+semantics, Create filter priority) and Q-17 (push-only input versus optional active auto-pull).
+Accept, amend or delegate each; update ADR statuses. None blocks the main block; Q-12 gates
+REC-04's switch default and Q-16/Q-17 gate the I/O milestone. This is a discussion milestone,
+not coding.
 
 **Acceptance:** every question has a recorded answer, an accepted recommended default, or an
 explicit decision to defer it past the phase it gates.
@@ -226,8 +236,10 @@ without Minecraft.
 
 Implement the chosen identity encoding from SPD-02, collision-safe lookup (fingerprint plus
 full-key confirmation), on-disk key payload storage, and the bounded in-memory directory with
-handles. Materialise a stack/key only for a requested type. Handle unresolvable types as opaque
-preserved entries.
+key/item handles and compact item-id grouping for selector candidates. Materialise a stack/key
+only for a requested type. Handle unresolvable types as opaque preserved entries. The logical
+layout is in [`STORAGE-ENGINE.md`](STORAGE-ENGINE.md); no stable slot indices are needed since
+no readable external inventory exists.
 
 **Acceptance:** identity and canonicality tests pass for the SPD-02 corpus; a million synthetic
 entries do not store full payloads in heap; lookup never treats a fingerprint as sufficient.
@@ -247,12 +259,14 @@ by real run matches exactly; a bulk transfer's cost does not scale with quantity
 ### ENG-03 · SQLite schema, transactions and group commit — **L**
 - [ ] **Status** — todo
 
-Implement the persistence layer per ADR-005/007 and the SPD-01 result: versioned schema and
-forward migrations, WAL, single writer thread, grouped transactions, bounded queue,
-back-pressure, checkpoint scheduling, clean flush on save/shutdown, recovery with integrity
-checks. A write failure puts the record into unavailable state; nothing falls back to NBT.
-Persist key payloads and deltas without cloning whole state. Implement the strict synchronous
-mode as well as the group-commit default.
+Implement the persistence layer per ADR-005/007/023, [`STORAGE-ENGINE.md`](STORAGE-ENGINE.md)
+and the SPD-01 result: versioned schema and forward migrations, global key dictionary, entries
+(record, key, amount) with engine-checked arithmetic (never unchecked SQL addition), records,
+best-effort bindings and I/O port settings; WAL, single writer thread, grouped transactions,
+bounded queue, back-pressure, checkpoint scheduling, clean flush on save/shutdown, recovery
+with integrity checks. A write failure puts the record into unavailable state; nothing falls
+back to NBT. Persist key payloads and deltas without cloning whole state. Implement strict
+synchronous mode as well as the group-commit default.
 
 **Acceptance:** all writes go through the writer; crash injection at many points never yields
 a partial transaction, duplicate or lost committed data; strict mode loses no confirmed
@@ -293,6 +307,25 @@ memory targets, evaluate the disk-backed index option before proceeding and reco
 
 **Acceptance:** a written performance report with reproducible method and updated targets that
 later phases are held to.
+
+### ENG-07 · Many-record burst behaviour: rapid crafting and placing — **M**
+- [ ] **Status** — todo
+
+Answer the maintainer's question with evidence: what happens when automation crafts and places
+very many storage blocks quickly? Implement and test O(1) 128-bit record id allocation, queued
+batched record-row creation, empty-record fast path (no inventory load, empty directory),
+best-effort lazy binding updates, and no per-tick iteration over records. Build stress cases:
+scripted bursts placing fresh blocks (dense and spread out), place/break churn, many copies of
+one record across chunks, simultaneous bulk item mutations. Verify record creation is durable
+with/before the world save that persists block references under kill injection; a crash may
+leave an extra empty record but never a saved block whose id was not persisted. Measure tick
+percentiles, commit latency, heap and database growth; record results in
+[`PERFORMANCE.md`](PERFORMANCE.md). Adjust batching/back-pressure or schema if the measurements
+require it and record the decision.
+
+**Acceptance:** measured evidence that fresh placement/copying/placing copies do not perform
+inventory-sized work or per-record fsync, tick cost does not scale with total record count, and
+a crash never loses a committed reference. No arbitrary cap on how many blocks may exist.
 
 ---
 
@@ -405,110 +438,156 @@ other records untouched, no automatic deletion path exists.
 ### REC-04 · Configurable copying and multi-location binding — **M**
 - [ ] **Status** — todo
 
-Implement the copying config switch and the copy mechanics decided in Q-12 (recommended:
-creative pick-block with the switch on, default off). With copying on, placing multiple blocks
-bound to one record is allowed; every bound main block opens/uses the same record. With it off,
-a second active binding placement is refused visibly and the item stays in hand. Turning it off
-later leaves existing copies working. Binding becomes record → set of blocks.
+Implement ADR-016 as accepted in the second review. Freshly crafted block items carry no id.
+Placing a fresh block allocates a unique record id and binds it. With the copying switch
+enabled: (a) creative-mode pick-block on a bound block yields an item with the same id;
+(b) survival crafting of a fresh unbound block together with a bound block yields two bound
+blocks of that same id through a custom id-component-aware recipe. Crafting the pair performs
+no database write; placing each result binds another main block to the same record. With the
+switch off both copy routes are unavailable, a second active binding placement is refused
+visibly and the item stays in hand. Turning it off later leaves existing copies working and
+does not delete or split records. Binding becomes record → set of blocks. The switch default
+comes from Q-12 (recommended enabled).
 
-**Acceptance:** game tests for copy creation per chosen mechanic, multi-location shared view,
-config off refusal without item loss, turning config off with existing copies, record not
-deleted when copies lost. Updates ADR-016 mechanics if the maintainer chooses differently.
+**Acceptance:** game tests for fresh id allocation on placement only; creative copy; survival
+recipe consuming bound+fresh into two bound items and not working on two fresh items; two
+copies sharing one record across locations; config off refusal without item loss and disabled
+recipe leaving inputs untouched; turning config off with existing copies; losing copies never
+deletes the record. Automation-crafted copy bursts are covered in ENG-07.
 
 ---
 
 ## Phase 6 — I/O block: the sole automation gateway
 
 **Goal:** other mods can reliably use the storage without the main block ever being exposed.
-Only starts after the main block is verified. Depends on Q-06 and Q-13 decisions and SPD-03.
+Only starts after the main block is verified. Uses the accepted semantics ADR-021 (input) and
+ADR-022 (output); depends on SPD-03, Q-16 and Q-17.
 
 ### AUT-01 · I/O block, attachment and inert states — **M**
 - [ ] **Status** — todo
 
 Register the I/O block/item with original assets and translations, recipe decided in milestone,
-constant-size block entity holding only small direction/rate settings and attachment state.
-It attaches by face adjacency to a valid main (and later an Extender) and acts on that
-structure's record. Unattached, ambiguous or invalid attachment is inert/not-ready: holds nothing,
-creates no record, returns remainder/no extraction. It exposes no storage contents on its own
-and never becomes a second store. No distance restriction applies to its settings UI.
+constant-size block entity holding only a small port id and attachment state. Direction,
+speed limits, target and selector/filter definitions live in the database `io_ports` row, not
+in chunk NBT (filters can be long). It attaches by face adjacency to a valid main (and later
+an Extender) and acts on that structure's record. Unattached, ambiguous or invalid attachment
+is inert/not-ready: holds nothing, creates no record, input returns remainder, output pauses.
+It exposes no storage contents and never becomes a second store. No distance restriction
+applies to its settings UI.
 
 **Acceptance:** game tests for direct attachment to main, unattached inert behaviour, break main
-while I/O remains, reload, and no item data in I/O block entity NBT.
+while I/O remains, reload, settings survive block reload via port row, and neither item data
+nor filter lists live in I/O block entity NBT.
 
-### AUT-02 · Standard item-handler capability on the I/O block — **M**
+### AUT-02 · Input: unconditional insert-only endpoint — **M**
 - [ ] **Status** — todo
 
-Implement the capability view decided in Q-06 over the engine: virtual slots for all resolvable
-types, extraction/reads by slot, insertion routed by stack identity, exact simulation, chosen
-per-call stack-size behaviour, stable view semantics, readiness handling, no held items.
-Register on I/O faces; main and Extenders expose none. Include unresolvable types' placeholder
-behaviour and long-aware public API (exact 64-bit queries) for addons/adapters.
+Implement ADR-021: an automatable insert-only surface on the I/O block that lets hoppers/pipes
+push any stack into the attached record with no filter, under the exact complete identity.
+It must not expose stored types, amounts, extraction or a readable inventory; the handler
+holds no items of its own. Accept the offered stack fully or return only the unaccepted
+remainder: overflow past the signed 64-bit ceiling is refused (O(1)) and never wraps or
+deletes; finite input speed allowance refuses/returns the excess; loading/unavailable/invalid
+attachment returns the whole remainder. Main block and Extenders expose no item handler.
+Active auto-pull from a source inventory is implemented only if Q-17 asks for it; otherwise
+recorded as deferred.
 
-**Acceptance:** contract tests plus game tests with a hopper and at least one external
-automation mod; new types can be inserted; overflow never wraps; removing/loading/invalidating
-leaves no orphaned items; main block capability is absent.
+**Acceptance:** game tests and real pipe/hopper tests push new and existing types, max-stack-1
+items, and rate-limited/loading/invalid cases; an insert at Long.MAX_VALUE refuses the excess without
+change; no external caller can read or extract a stored type; nothing is voided, duplicated or
+acknowledged into a void.
 
-### AUT-03 · Direction settings, adjustable speed and config ceiling — **M**
+### AUT-03 · Output engine: target acceptance, delivery and tick safety — **L**
 - [ ] **Status** — todo
 
-Implement Q-13's accepted choices: block-level direction (recommended input / output / both,
-default both), per-block adjustable input/output speed through its settings UI, and a server
-config capping the maximum with default unlimited. Rate accounting is exact: passive inserts
-accept up to remaining allowance and return the rest; extracts yield up to remaining; simulate
-consumes nothing; allowance refills per tick and does not bank; one direction does not starve
-the other. Player terminal and crafting are not throttled. Bulk engine transfer remains O(1);
-capability calls stay int/stack-bounded. If the maintainer requires active pull/push in Q-13,
-add that mode here under the same limits and per-tick work bound; otherwise record it as
-deferred.
+Implement the active output loop of ADR-022 over a selector result. For each candidate it
+offers a concrete stack to the configured target inventory and learns only whether the target
+accepts it (simulated insertion where available, actual insertion when accepted). Storage is
+decremented only for what was actually delivered; a target that is full or refuses a type
+causes no extraction for that offer. Partial acceptance returns remainder. The loop is bounded
+per tick by output speed allowance, target acceptance and an internal tick work budget;
+finish/continue next tick from a fair round-robin cursor. Refusing targets use backoff, not a
+hot spin. No target is ever asked to list our storage and no external mod can pull arbitrary
+contents. Selector evaluation is pluggable; start with single exact type and "all" to prove
+the loop, then AUT-04 adds the other built-ins.
 
-**Acceptance:** tests for default unlimited, finite limits both directions, 0 pause, separate
-budgets, partial returns, simulate no consumption, config ceiling clamping per-block values,
-unlimited still not looping per item. GUI settings persist in small block data, not items.
+**Acceptance:** game tests with chests/hoppers/modded target handlers for accept all, nearly
+full, refuse all, max-stack-1 items and target removed mid-transfer; items conserved exactly
+(storage + targets) over long random runs; a target that always accepts cannot hold a tick
+hostage beyond the work budget; rate limit honoured; default unlimited still bounded per tick.
 
-### AUT-04 · Automation compatibility matrix and honest limits — **L**
+### AUT-04 · Built-in output selectors: single, all, tag, list, composite — **M**
 - [ ] **Status** — todo
 
-Test the I/O block with representative automation available for 1.21.1: vanilla hopper/dropper,
-at least one pipe/logistics mod, and AE2 storage bus or RS importer/exporter. Record mod and
-version tested, observed behaviour (full scans, oversized stacks, direction handling), and
-per-call cost at scale. Write capability limits for users. Native AE2/RS adapters remain parked
-unless separately promoted by a decision.
+Implement the selector model and the built-in kinds according to Q-16: single exact stored
+type (components included); all stored types; by live item tag; by explicit item/tag/type list
+(with optional exclusions/simple amount conditions as agreed); composite AND/OR/NOT over item
+id, tag, exact type, component and/or amount conditions as scoped. Selector definitions are
+versioned, stored in the port row and editable through the I/O settings UI with both language
+files. Single exact uses direct lookup; tag/list use item-id grouping; all uses the fair
+cursor; component/amount predicates evaluate incrementally under AUT-03's tick budget and are
+cancellable. Tag reload invalidates cached candidates. Unresolvable types are never matched
+by a resolved item tag/list and never cause deletion.
 
-**Acceptance:** a compatibility table with real runs and pinned versions linked from docs; any
-unsupported behaviour documented rather than hidden.
+**Acceptance:** unit/game tests for every selector kind and combinations, component-sensitive
+matching, tag changes, list with exclusions, unsatisfiable/full-scan predicates completing
+across ticks without freezing; saved definitions round-trip and version correctly.
 
-### AUT-05 · I/O load and stress verification — **M**
+### AUT-05 · Create-style filter conditions (optional compatibility) — **M**
 - [ ] **Status** — todo
 
-Drive the I/O block in a running server with synthetic large storages and concurrent automation:
-simultaneous input and output, finite rates, default unlimited, multiple I/O blocks on one
-record, main broken/replaced mid-transfer, invalidation. Measure tick percentiles, throughput
-and heap; confirm idle I/O does no inventory work, no O(N) on tick, no packet/log growth,
-items conserved. Publish results and supported-scale statement.
+Study the pinned Create source for the filter conditions the maintainer wants (for example
+filter item / attribute filter / list behaviour available in 1.21.1; exact supported items and
+APIs confirmed before promising them) and implement an optional compatibility adapter that
+compiles those conditions into our selector model. Follow ADR-020: learn semantics, call
+public APIs where suitable, copy no Create code or assets. Absence of Create or an incompatible
+version simply disables this selector kind with an explanatory log/UI message; base selectors
+and the I/O block work without it. If some Create condition cannot be represented safely or
+verified, document the unsupported part honestly instead of approximating silently.
 
-**Acceptance:** measured results meet budgets from ENG-06 or gap is documented and fixed before
-moving on; conservation model matches final state under stress.
+**Acceptance:** with Create installed, the chosen filter conditions select the expected stored
+types and obey tick budget/fairness; without Create everything else works and the kind is
+unavailable; optional-mod failure never crashes or disables base I/O.
+
+### AUT-06 · I/O compatibility, selector stress and fairness verification — **L**
+- [ ] **Status** — todo
+
+Test with representative automation for 1.21.1: vanilla hopper/dropper and at least one
+pipe/logistics mod pushing into the insert-only input; chests/hoppers and at least one modded
+container as output targets (AE2/RS may be targets if available, not content readers). Drive
+the I/O block with synthetic large storages: simultaneous input and output, finite rates,
+default unlimited + tick budget, multiple I/O blocks on one record, identical/overlapping
+selectors, large tags, long lists, expensive predicates, target refusing everything or
+accepting endlessly, main broken/replaced mid-transfer, invalidation. Measure tick percentiles,
+throughput, fairness (no type starved), heap, and confirm idle I/O does no inventory work, no
+O(N) tick stalls, no packet/log growth, items conserved. Publish results, compatibility table
+with pinned versions and honest limits.
+
+**Acceptance:** measured results meet budgets from ENG-06/measurement plan or gap is documented
+and fixed before moving on; conservation model matches final state; compatibility table and
+known limits written in docs.
 
 ---
 
 ## Phase 7 — Extender block
 
 **Goal:** one storage structure can be extended across many blocks, with interaction and I/O
-attachment through Extenders and unambiguous failure when two mains meet. Only starts after the
-I/O block is verified. Depends on Q-14.
+attachment through Extenders, decided by loaded main blocks. Only starts after the I/O block
+is verified. Uses the accepted rules in ADR-018.
 
 ### EXT-01 · Extender block and structure graph — **M**
 - [ ] **Status** — todo
 
 Register the Extender block/item (original assets, translations, recipe decided in milestone).
 It has no items and no record id. Build face-adjacency connectivity over main+Extender blocks;
-a component with exactly one main is valid, zero mains dormant, two or more mains invalid.
-Evaluate on place/break/neighbour change/chunk load; cache result and notify members; no
-per-tick traversal. Breaking an Extender drops an ordinary Extender item and never touches a
-record.
+count only **loaded** main blocks in each component: exactly one loaded main is valid, zero
+loaded mains (including an unloaded main) dormant/invalid, two or more loaded mains invalid.
+An unloaded main is ignored even if physically present. Evaluate on place/break/neighbour
+change/chunk load/chunk unload; cache result and notify members; no per-tick traversal.
+Breaking an Extender drops an ordinary Extender item and never touches a record.
 
 **Acceptance:** game tests for chains, branches, loops, disconnected Extenders, chunk
-load/unload, break mid-chain; topology recomputes correctly and record data untouched.
+load/unload of a main, break mid-chain; topology recomputes correctly and record data untouched.
 
 ### EXT-02 · Extender as a proxy for interaction and I/O attachment — **M**
 - [ ] **Status** — todo
@@ -516,8 +595,8 @@ load/unload, break mid-chain; topology recomputes correctly and record data unto
 Make a valid Extender behave as the main block for player interaction and I/O attachment:
 right-click opens the same terminal (no distance gate), I/O blocks adjacent to it attach to the
 same record exactly as when touching the main. The menu knows which record it targets from the
-structure, not from an Extender-owned id. Opening UI on an invalid Extender shows structure
-invalid; it never guesses a main.
+structure's unique loaded main, not from an Extender-owned id. Opening UI on an invalid
+Extender shows structure invalid; it never guesses when two loaded mains are present.
 
 **Acceptance:** game tests open the terminal through an Extender at various distances,
 transfer items and craft through it; I/O adjacent to Extender transfers to/from the same record;
@@ -526,17 +605,23 @@ no duplicate inventory or Extender-owned state.
 ### EXT-03 · Conflict invalidation and dynamic changes — **M**
 - [ ] **Status** — todo
 
-Implement conflict handling per Q-14: a component touching two physical main blocks (including
-copies of one record) makes the Extender structure invalid. Recommended: Extenders and I/O
-attached through them become inert; each main remains independently usable at its own position.
-An I/O block adjacent to blocks of two different structures is invalid/inert; an I/O touching
-multiple blocks of one valid structure is fine. Structure becoming invalid stops transfers with
-defined outcomes (remainder returned, extraction nothing); becoming valid again resumes. No
-Extender ever chooses a winner or services both storages.
+Implement ADR-018 exactly. Two or more **loaded** main blocks in one connected component
+(including loaded copies of one record) make Extenders in it invalid; zero loaded mains also
+invalid. Only Extenders and I/O attached through them become inert; each main block remains
+independently usable at its own position, including an I/O block attached directly to the main.
+If two mains meet at an Extender and only one is loaded, the Extender proxies the loaded one.
+When the other chunk loads, the Extender becomes invalid; when one unloads and exactly one
+remains loaded, that remaining one is used. Invalidate cached Extender→record mappings on every
+such transition so output never keeps targeting a stale record. The confusion this can cause
+is accepted by the maintainer and is not the mod's responsibility. An I/O block adjacent to
+blocks belonging to two different structures is inert; one touching several blocks of the one
+valid structure is fine. Invalid structure stops I/O transfers honestly (input remainder,
+output pauses); valid again resumes with no lost items.
 
-**Acceptance:** game tests for main–Extender–main, copies, I/O between two structures, I/O
-touching multiple blocks of one structure, invalidation and recovery during transfer, and
-items never in limbo.
+**Acceptance:** game tests for main–Extender–main both loaded; one main unloaded → uses loaded
+one; loading the second flips to invalid; unloading again re-selects the remaining one; copies
+of one record count as two loaded mains; main blocks still open/use directly during conflict;
+I/O directly on main unaffected; Extender I/O pauses correctly; items never in limbo.
 
 ### EXT-04 · Extender scale, memory and persistence checks — **S**
 - [ ] **Status** — todo
@@ -544,7 +629,8 @@ items never in limbo.
 Measure structure evaluation and memory for long chains and wide trees; confirm no per-tick
 structure traversal and bounded update work on changes; confirm chunk save/load of Extenders
 contains no inventory data and no record leaks; verify removal of all blocks leaves record
-registry intact.
+registry intact. Stress repeated chunk load/unload of competing mains and verify cached
+bindings always follow the unique-loaded-main rule.
 
 **Acceptance:** measurements and tests recorded in docs; no unbounded tick cost at the chosen
 structure limits or a documented limit is enforced.
@@ -559,9 +645,10 @@ structure limits or a documented limit is enforced.
 - [ ] **Status** — todo
 
 Drive the real mod in a dev server with synthetic large storages, many copies and I/O blocks,
-active players and automation: terminal open/scroll/search, crafting, capability calls, finite
-and unlimited rates, saves and checkpoints. Measure tick percentiles and heap; confirm no O(N)
-work on tick/open/save, no packet or log growth. Publish results and supported-scale statement.
+active players and automation: terminal open/scroll/search, crafting, insert pushes, selector
+output at finite and unlimited rates, burst crafting/placing (ENG-07), saves and checkpoints.
+Measure tick percentiles and heap; confirm no O(N) work on tick/open/save, no packet or log
+growth. Publish results and supported-scale statement.
 
 **Acceptance:** measured results meet budgets set in ENG-06 or the gap is documented and fixed
 before release.
@@ -622,16 +709,17 @@ maintainer has facts and open risks.
 
 Ideas deliberately **not** committed. Each needs its own decision before work starts.
 
-- **Active I/O push/pull mode** if Q-13 chooses passive-only for the first I/O cut; can be added
-  later on the same block under the same speed limits and a per-tick work bound.
-- Native AE2/RS network integration for long-aware access without virtual-slot scanning; only
-  after base capability and benchmarks show a need; compile-only optional bridges.
+- **Optional active auto-pull input** from a source inventory if Q-17 wants it; same input
+  allowance and per-tick work bound. Output is already active by ADR-022.
+- **Multiple output rules per I/O block** with priorities/faces or per-type amount limits; the
+  first selector model is one versioned rule per port, extensible later.
 - Pattern-based auto-crafting / crafting CPU with recursive ingredient trees, missing-item
   calculation and crafting stock. Large separate design.
 - Fluids, gases, chemicals or energy storage — explicitly not planned now.
 - Multiple different records connected as one logical network; cables, channels, power or
   wireless terminals.
-- Per-face opt-in filters/visibility restrictions on I/O for automation.
+- Native AE2/RS readable network adapters are **not planned**: exposing stored contents for
+  those mods to enumerate would contradict ADR-022. They would require an explicit reversal.
 - Recipe-viewer (JEI/EMI) transfer integration, recipe book support, favourite/pinned items.
 - Import/export or scheduled backup commands, storage statistics, Prometheus-style metrics.
 - Port to other Minecraft lines; database schema migration and a new reference audit required.

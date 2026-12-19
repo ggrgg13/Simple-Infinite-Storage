@@ -140,9 +140,10 @@ effect of an unrelated change; version moves are roadmap items.
 2. It stores unlimited items — no capacity limit and no limit on distinct item types.
 3. It also works as a crafting table.
 4. Recipe: eight chests forming a ring around one crafting table in the centre.
-5. Stored items must be fully readable, insertable and extractable by other mods and by
-   automation — through the dedicated I/O block. The storage block itself exposes no
-   automation item-handler capability by default.
+5. Other mods and automation must be able to insert items into a storage through the
+   dedicated I/O block, and our I/O block must be able to deliver any selected stored items to
+   their target inventories. Other mods do **not** get to enumerate or arbitrarily read the
+   storage's contents; the main block exposes no automation item-handler capability at all.
 6. Stored data must be reliable.
 7. Item data must **never** live in chunk data (no chunk ban from large inventories). It belongs
    in a database outside the chunk / world-info files, as requested.
@@ -153,20 +154,36 @@ effect of an unrelated change; version moves are roadmap items.
     code dump. Reference mods are cloned into the workspace's existing `_references/` folder.
 11. **No distance limit on opening or using the storage UI.** Other mods that implement
     remote clicking must be able to open it; the mod must not add a "too far away" gate.
-12. **A dedicated I/O block is the only automation gateway.** It must handle input, output
-    and the operations automation needs, in both directions. Its transfer speed is adjustable;
+12. **A dedicated I/O block is the only automation gateway.** Its transfer speed is adjustable;
     the configurable maximum defaults to unlimited. The two additional blocks (I/O, Extender)
     may be left until the main block is implemented and verified.
+    - **Input is unconditional:** items offered to the I/O block go straight into storage with
+      no filter. Only if a 64-bit amount would overflow the data limit is anything refused;
+      the maintainer allows choosing between refusing the excess and deleting it by whichever
+      costs less. Refusing the excess is the working choice because it never destroys items.
+    - **Output is decided only by our own I/O block.** Other mods must not enumerate, read or
+      pull arbitrary stored contents out of the infinite storage. They only see whether their
+      own target inventory can accept items. Our I/O selects what to output and how: a single
+      item, all items, by tag, by list, more complex filters, and later Create-style filtering
+      conditions. A standard readable virtual-slot inventory on the storage or I/O block is
+      therefore not the design.
 13. **An Extender extends one main block's structure.** It can be interacted with like the
-    main block and I/O blocks can connect to it. An extender structure that touches two main
-    blocks is invalid, so it can never proxy for two storages at once.
+    main block and I/O blocks can connect to it. Connectivity is face adjacency only. A
+    structure with more than one **loaded** main block is invalid for Extenders and the I/O
+    attached through them; the main blocks themselves are never disabled. An Extender with no
+    loaded main is invalid. If two mains meet at an Extender and only one is loaded, the loaded
+    one is used; the confusion this may cause is accepted by the maintainer and is not the
+    mod's responsibility.
 14. **Storage records outlive blocks, including in creative mode.** Every storage has a unique
     id. A command can give a storage block bound to an existing id only — never create a new
     record. Records, even with no remaining block, are never automatically deleted. Commands
     can list records and their data size and delete records the maintainer confirms are not
     needed.
 15. **Copying a storage block is supported behind a config switch**, so one storage can
-    simultaneously exist in several locations after the maintainer enables it.
+    simultaneously exist in several locations. Creative-mode pick-block must copy a bound
+    block. Survival copying must work by crafting a fresh, never-placed block (which has no
+    id yet) together with a bound block: the result is two blocks bound to the same id. A
+    freshly crafted block has no id; its id is generated only when it is placed.
 16. **Ideas may be borrowed; nothing may be copied.** The implementation must be original.
     No source code, assets, textures, models, language files, sounds, recipe data or distinctive
     layouts may be copied from Applied Energistics 2, Refined Storage or any other mod. Reading
@@ -259,6 +276,7 @@ until a recorded decision replaces them with evidence.
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | phased plan and the live progress tracker |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | decision log: what was decided, why, alternatives, status |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | planned system shape, responsibilities, data flow, boundaries |
+| [`docs/STORAGE-ENGINE.md`](docs/STORAGE-ENGINE.md) | proposed database tables, in-memory directory, access paths and many-record burst behaviour |
 | [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) | scaling model, cost guarantees, measurement plan |
 | [`docs/OPEN-QUESTIONS.md`](docs/OPEN-QUESTIONS.md) | choices waiting for the maintainer, with recommendations |
 | [`docs/REFERENCES.md`](docs/REFERENCES.md) | upstream clones, pinned commits, verified findings |

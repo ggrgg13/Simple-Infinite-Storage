@@ -238,6 +238,8 @@ amounts are not wanted.
 - Every storage record has a unique id independent of position. Breaking its block — by a
   player in any game mode including creative, or by any other cause — never deletes the
   record; the dropped block item carries the id so the same storage can be placed again.
+- A freshly crafted block has **no id**; it is just an unbound block. Its record id is
+  generated only when it is placed, so two fresh blocks placed separately are two records.
 - A command can give a storage block bound to an existing id only. It cannot create a new
   record. Unknown ids are refused. This recovers a storage whose binding item was lost.
 - Records are never automatically deleted: not when no block remains, not when chunks unload,
@@ -301,7 +303,14 @@ must be reported honestly. Recipe book/JEI/EMI integration is a later optional i
 
 ## ADR-013 · Automation capability is a virtual-slot view, located on the I/O block
 
-**Status:** Location Accepted (I/O block only); boundary semantics Proposed pending Q-06 and the automation spike
+**Status:** Superseded by ADR-022 in substance — historical entry only
+
+**Superseded in substance by ADR-022 (second design review).** The readable virtual-slot view
+described below is **not** the design. It is kept to explain why the first proposal was
+rejected. What survives: the main block and Extenders expose no automation inventory; the I/O
+block is the only place automation touches. What is gone: one readable slot per stored type,
+generic extraction and third-party enumeration. Input is now insert-only and output is driven
+only by our I/O block's own selectors.
 
 **Decision.** The main storage block and Extenders expose no item-handler capability. The I/O
 block provides NeoForge's standard item-handler capability on its faces as a stateless adapter
@@ -361,14 +370,26 @@ findings.
 
 ## ADR-016 · One storage can be copied to several locations behind a config switch
 
-**Status:** Accepted feature (maintainer requirement). Exact way a copy is produced and the switch's default are Q-12.
+**Status:** Accepted feature and copy mechanisms (maintainer answers in the second review). Only the config switch's default value remains open in Q-12.
 
-**Decision.** A storage block item can carry a record id. When the copying config is enabled,
-placing such an item while the record already has active blocks is allowed and creates another
-main block bound to the same record. Several placed blocks in different locations then all
-read and write the same storage through the engine. The previous exclusive-binding rule is
-replaced by this configurable behaviour; with the switch off, exclusive binding applies and
-the duplicate placement is visibly refused.
+**Decision.** A freshly crafted block item carries no id. A placed block item carries a record
+id. When the copying config is enabled, placing an id-bearing item while the record already
+has active blocks creates another main block bound to the same record. Several placed blocks
+in different locations then all read and write the same storage through the engine. The
+previous exclusive-binding rule is replaced by this configurable behaviour; with the switch
+off, exclusive binding applies and duplicate placement is visibly refused.
+
+Two player-facing copy mechanisms are accepted:
+
+1. **Creative-mode pick-block** on a bound block gives an item carrying the same record id.
+2. **Survival crafting copy:** a fresh, never-placed block (no id) crafted together with a
+   bound block (with id) yields **two bound blocks with that same id**. The pair becomes a pair
+   of copies; the id-bearing original is not destroyed, and no new record is created. This is
+   a custom recipe matching the id component, implemented in the copying milestone.
+
+The config switch governs both mechanisms. Its default value is the remaining Q-12 detail;
+the recommendation is **enabled by default**, because survival copying is a required feature,
+with the switch available for strict exclusive binding.
 
 **Why it is coherent.** There is still one record and one authority. Copies are additional
 views, not replicas; there is no synchronisation and no chance of divergence. Copies in
@@ -378,17 +399,17 @@ different chunks unload independently; the record lives in the database.
 retention rule is unchanged: losing any or all copies never deletes the record. A copied item
 is a genuine duplication vector by design only when the config allows it; with the switch off
 it cannot be used to open a second path. Turning the switch off later stops new copies but
-does not break, delete or split existing ones. How a player obtains a copy (creative
-pick-block, a command, a UI action) must be decided in Q-12; the existing-id give command is
-administrator tooling, not necessarily the player-facing copy mechanic. Extender conflict rules
-count physical main blocks, so two copies adjacent to one extender structure still invalidate
-that structure (ADR-018).
+does not break, delete or split existing ones. Crafting a copy touches no database state;
+only placing a resulting block adds a binding. The existing-id give command is administrator
+recovery tooling, not the survival copy mechanic. Extender validity counts **loaded** main
+blocks, so two loaded copies adjacent to one Extender structure still invalidate that
+Extender structure (ADR-018).
 
 ---
 
 ## ADR-017 · The I/O block is the sole automation gateway, bidirectional with adjustable speed
 
-**Status:** Accepted requirement (maintainer design). Modes and rate details are Q-13.
+**Status:** Accepted requirement (maintainer design); refined by ADR-021 (input) and ADR-022 (output) after the second review. Remaining speed/filter UX details are Q-13 residual and Q-16.
 
 **Decision.** Automation cannot insert into or extract from a storage block directly; the
 main block exposes no item capability for it. A dedicated I/O block attaches to a valid main
@@ -397,36 +418,61 @@ Its transfer speed is adjustable. A server config caps the maximum speed; the de
 is unlimited (bounded only by the data structure's 64-bit amount and by the caller/destination).
 The I/O block is delivered after the main block is implemented and verified.
 
-**Consequences.** One adapter location to test for compatibility and rate limiting; the main
-block's terminal is not an automation inventory. Idle I/O does nothing per tick unless an
-active mode is chosen. "Unlimited" removes our throttle; it does not promise materialising
-9.2×10^18 item stacks through a pipe — bulk direct transfers are one engine count change,
-capability calls remain int/stack-bounded. Exact direction settings, rate unit, separate or
-shared budgets, active pull/push versus passive capability, and config shape are Q-13 with
-recommendations in `ARCHITECTURE.md`. Invalid attachment or conflict puts the I/O block in an
-inert/not-ready state; it never creates a record or falls back to direct storage access.
+**Second-review clarification.** "Both input and output" does not mean a readable inventory.
+Input is an unconditional insert-only endpoint for items pushed to us (ADR-021). Output is an
+active operation of our I/O block using our own selectors/filters, checking only whether the
+target inventory accepts the offered stack; no other mod reads or pulls arbitrary stored
+contents (ADR-022). Transfer speed is adjustable per I/O block, separate proposed input and
+output allowances in items per tick, with a config ceiling default unlimited. Unlimited means
+no item-rate throttle; output loops are still bounded per tick by target acceptance and an
+internal tick work budget, and never loop once per stored item for a bulk logical amount.
+
+**Consequences.** One adapter location to test for insert compatibility, target acceptance
+and rate limiting; the main block's terminal is not an automation inventory and its transfers
+are not throttled. Idle or fully blocked I/O does no unbounded work. Exact filter kinds and
+selector UX are Q-16; whether to add active auto-pull for input is Q-17. Invalid attachment or
+conflict puts the I/O block in an inert/not-ready state: it never creates a record, exposes a
+stored inventory, or falls back to direct storage access.
 
 ---
 
 ## ADR-018 · Extenders form a single-main structure; two mains make it invalid
 
-**Status:** Accepted core requirement (maintainer design). Connectivity and invalidity scope are Q-14.
+**Status:** Accepted (maintainer answers in the second review; Q-14 resolved)
 
 **Decision.** Extender blocks connect to a main block and to each other to form one structure.
 An Extender acts as an extension of its main: it can be interacted with like the main block
-(opens the same terminal) and I/O blocks can attach to it exactly as to the main. A connected
-structure that touches two main blocks is invalid, so it can never proxy for two storages or
-have to choose one. Extenders hold no items or record id of their own.
+(opens the same terminal) and I/O blocks can attach to it exactly as to the main. Extenders
+hold no items or record id of their own.
 
-**Consequences.** Structure membership is derived by graph connectivity from the main block
-and cached; no per-tick traversal. Valid component contains exactly one physical main block.
-Two main blocks invalidate the Extender structure for any two physical mains, proposed even
-if they are copies of one record. Recommended treatment: conflicting Extenders and I/O
-attached through them are inert, while each main remains independently usable at its own
-position; whether "structure invalid" should also disable the mains is Q-14. An Extender
-component with no main is dormant. Breaking an Extender only changes topology and drops an
-ordinary Extender item; no data is affected. Topology changes on place/break/chunk load
-re-evaluate; an I/O block whose structure becomes invalid stops transferring.
+**Connectivity** is face adjacency only; corners and diagonals do not connect.
+
+**Validity depends only on loaded main blocks.** In a connected component of main+Extender
+blocks:
+
+- exactly one **loaded** main → Extenders are valid and proxy that main;
+- zero loaded mains (including a main present but in an unloaded chunk) → Extenders are
+  invalid;
+- two or more loaded mains → Extenders are invalid and can never choose between them.
+
+An unloaded main block is ignored even if it physically touches the structure. If two mains
+meet at an Extender and only one is loaded, the loaded one is used. Loading the other chunk
+then makes the Extender invalid; unloading one later leaves the other as the unique loaded
+main. The maintainer explicitly accepts any confusion this causes and it is not the mod's
+responsibility. There is never a tie-break between two loaded mains.
+
+**On conflict only Extenders and I/O are prohibited, never main blocks.** Extenders in an
+invalid or dormant component are inert; an I/O block attached through them is inert. Each
+main block remains independently usable at its own position: its terminal works, and an I/O
+block touching that main directly still works. An I/O block adjacent to blocks of more than
+one structure is likewise inert rather than guessing.
+
+**Consequences.** Structure membership is derived by graph connectivity and load state, then
+cached; no per-tick traversal. Events that change it: block place/break, neighbour changes,
+chunk load and chunk unload. Cached Extender→record mappings are invalidated/recomputed on
+those events so the unique-loaded-main rule always decides. Breaking an Extender only changes
+topology and drops an ordinary Extender item; no data is affected. I/O whose structure becomes
+invalid stops transferring with honest remainder/no-extract outcomes until valid again.
 
 ---
 
@@ -471,3 +517,87 @@ their implementation is not. UI follows AE2/RS interaction and search *patterns*
 familiarity, with original implementation and art. If a design would be indistinguishable from
 another mod's distinctive expression, change our design. This rule is repeated in
 [`../AGENTS.md`](../AGENTS.md) and applies to every contributor and agent.
+
+---
+
+## ADR-021 · Input is unconditional and insert-only; overflow is refused, not deleted
+
+**Status:** Accepted (maintainer answers in the second review)
+
+**Decision.** Other automation pushes items into the I/O block through an insert-only
+endpoint. Every offered stack is stored under its exact identity with no filter, whitelist or
+capacity check. The I/O block does not publish the stored types or amounts. If adding an
+amount would exceed the signed 64-bit ceiling (ADR-009), only the addable part is accepted and
+the excess is returned as remainder; the stored amount is unchanged. The maintainer allowed
+either refusing or deleting the excess by lower cost; **refusing** is chosen because it is
+equally O(1) — the overflow-safe arithmetic already computes the legal remainder — and never
+destroys an item. Input is throttled only by the adjustable input speed allowance; a refused
+allowance is returned, not deleted. Loading/unavailable/invalid attachment returns the
+remainder. Whether the I/O block also actively pulls from adjacent inventories is Q-17.
+
+**Consequences.** Input handler compatibility is much simpler than exposing storage: a pipe
+only needs a place to insert. The spike must verify how hoppers/pipes treat an insert-only
+handler that reveals no stored stacks. Input never reads or enumerates the storage's type set
+beyond locating the same key for amount addition. Terminal transfers and crafting are not
+subject to this automation input allowance.
+
+---
+
+## ADR-022 · Output is active and selector-driven by our I/O block only
+
+**Status:** Accepted (maintainer answers in the second review). **Supersedes ADR-013 in substance.** Selector coverage details are Q-16.
+
+**Decision.** No mod, pipe or storage bus is given an extraction or content-listing inventory
+for the infinite storage. The main block, Extenders and I/O block expose no readable view of
+stored types or amounts. Output is performed by our I/O block: our own selector chooses what
+to send and how, and the only external check is whether the configured target inventory accepts
+the offered stack.
+
+Accepted selector kinds to support: a single item; all items; by item tag; by an explicit
+list; more complex filtering (to be designed); and later Create-style filter conditions via an
+optional compatibility adapter, with exact supported conditions verified against the pinned
+Create source and no copied implementation. The selector model is versioned and extensible.
+
+**Why.** Letting other mods inspect an unlimited type set makes their scan loops an unbounded
+external performance cost we cannot control. Inverting the direction — external mods only
+offer items in or accept concrete stacks out — bounds their interaction to what they push or
+accept. It also avoids handing other mods a semantics-breaking pseudo-inventory where amounts
+exceed int/stack limits. The trade, accepted by the maintainer, is that external automation
+cannot pull an arbitrary type on demand; output must be configured on our I/O block.
+
+**Consequences.** The engine's directory/item-id grouping must serve selector queries
+(ADR-023, `STORAGE-ENGINE.md`). Single-item selection is a direct lookup; tag/list selection
+uses item-id grouping and live game tags; "all" is a fair cursor; arbitrary predicates may be
+O(N) but run incrementally across ticks. Output pushes only into targets that accept the
+offered stack in simulation/insertion; storage is decremented only for what is delivered. The
+output loop is bounded per tick by speed allowance, target acceptance and an internal work
+budget; "unlimited" is not an unbounded tick loop. Active pull from our storage by an external
+mod is rejected, not merely unsupported. Optional native adapters that would let other mods
+read contents are parked and would contradict this decision unless explicitly superseded.
+
+---
+
+## ADR-023 · Logical database structure and many-record creation
+
+**Status:** Proposed design for discussion (maintainer asked for concrete data-structure analysis). Details in [`STORAGE-ENGINE.md`](STORAGE-ENGINE.md).
+
+**Decision.** One save-scoped SQLite database with a small fixed set of logical tables:
+records (one tiny row per storage record); a global key dictionary (canonical identity bytes
+stored once, with fingerprint and item id for lookup/indexing); entries keyed by
+(record, key) holding the signed 64-bit amount; best-effort binding references; and I/O port
+settings including selector definitions. Amounts are updated by engine-computed checked
+arithmetic, never unchecked SQL addition. Zero amounts remove their entry row; no virtual slot
+indices are needed. Loaded records keep a compact in-memory directory (fingerprint, amount,
+key/item handles) built asynchronously; full keys stay on disk.
+
+**Many records.** Rapid crafting/placing does not create a record during crafting of copies;
+only placing a fresh block allocates one. Allocation is O(1) single-threaded 128-bit id plus a
+small queued row insert, batched by group commit, with no inventory load for an empty record.
+Copies share one record and only add a best-effort binding. Record creation is flushed with or
+before the world save that persists the block reference. No operation iterates all records on
+a tick. Empty records are retained by policy (ADR-010) and removed only explicitly.
+
+**Consequences.** Burst creation cost is bounded by batched small writes and Minecraft's own
+blocks, not by item payloads or per-record files. The design has to be measured (SPD-01,
+ENG-07). Key dictionary garbage collection is limited to rows no entry references. Admin
+size reporting is logical/estimated because SQLite page allocation is not per-record exact.

@@ -84,9 +84,12 @@ commit.
   not a wrapped number. `insertItem` and `extractItem` forward to the generic inventory with
   `simulate` and return the unaccepted/extracted stack (lines 43, 56).
 - Lesson: keyed storage with long amounts is bridged to the standard item handler by
-  saturating at the int boundary. Our proposal is more conservative for returned stacks
-  (cap at the item's max stack size) because a saturated int count can be larger than a
-  third-party pipe expects to receive; the exact choice is Q-06 and must be tested.
+  saturating at the int boundary. The first draft considered a similar readable adapter on
+  our I/O block. The second design review rejected exposing stored contents to other mods at
+  all (ADR-022): a saturated or oversized stack handed to a pipe is only one symptom of the
+  deeper problem that third-party enumeration of an unlimited store is unbounded external
+  work. AE2's adapter remains useful evidence for how long amounts cross an int boundary in
+  any remaining internal boundary, not a template for our I/O surface.
 
 ## Refined Storage 2 — what the source shows
 
@@ -132,7 +135,7 @@ Paths are relative to `_references/refinedstorage2/` at the pinned commit.
 | Storage as a keyed abstraction separate from the block entity (both) | AE2: contents serialised into cell item components |
 | Exact typed keys, not item ids; long amounts (both) | RS 2.0.x: one world SavedData map encoded/decoded as a whole |
 | Separate read / insert / extract / simulate semantics (RS; AE2's `Actionable`) | `getAll()`-style full enumeration on hot paths |
-| A standard `IItemHandler` adapter over keyed storage (AE2's `GenericStackItemStorage`) | AE2's saturated-int oversized stacks as the default boundary choice (revisit in Q-06) |
+| Keyed storage decoupled from a readable external inventory (both, after the second review) | AE2's `GenericStackItemStorage` readable adapter over generic storage; our automation surface is insert-only input plus selector-driven output (ADR-022) |
 | Storage records identified independently of their holder (RS's UUID repository, AE2's cells) | Global/shared storage repository across unrelated saves |
 
 ## Open verification items
