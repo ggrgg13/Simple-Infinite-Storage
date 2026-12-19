@@ -6,10 +6,12 @@ planning phase** — there is no Gradle project or Java source yet.
 
 ## What this project is
 
-**Simple Infinite Storage** is a planned NeoForge mod for **Minecraft 1.21.1**. It adds one
-block that stores an unlimited number of items (and an unlimited number of distinct item
-types), offers a crafting-table function, and exposes everything it holds to other mods and
-to automation. The working names are:
+**Simple Infinite Storage** is a planned NeoForge mod for **Minecraft 1.21.1**. It adds a
+storage block that stores an unlimited number of items (and an unlimited number of distinct
+item types) and offers a crafting-table function. Automation reaches a storage only through a
+dedicated **I/O block**; an **Extender block** can later extend one storage structure so it can
+be interacted with and accept I/O blocks like the main block. Those two blocks are delivered
+only after the main block works and is verified. The working names are:
 
 | Thing | Value |
 |---|---|
@@ -19,6 +21,11 @@ to automation. The working names are:
 | Repository | `Simple-Infinite-Storage/`, a sibling of the shared `_references/` folder |
 
 The block is crafted from eight chests in a ring around one crafting table.
+
+The maintainer's requirements come from an architecture discussion whose answers are recorded
+in [`docs/DECISIONS.md`](docs/DECISIONS.md) and [`docs/OPEN-QUESTIONS.md`](docs/OPEN-QUESTIONS.md).
+When a requirement below and an older proposed decision disagree, the requirement wins and the
+decision is updated in the same change.
 
 What the mod must do, and the reasoning behind the planned design, live in [`docs/`](docs/README.md).
 Read [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`docs/DECISIONS.md`](docs/DECISIONS.md)
@@ -128,12 +135,14 @@ effect of an unrelated change; version moves are roadmap items.
 
 ## Requirements I have set (not open for silent reinterpretation)
 
-1. NeoForge 1.21.1, one block.
+1. NeoForge 1.21.1: one storage block first, with a separate I/O block and an Extender block
+   delivered only after the main block is implemented and verified.
 2. It stores unlimited items — no capacity limit and no limit on distinct item types.
 3. It also works as a crafting table.
 4. Recipe: eight chests forming a ring around one crafting table in the centre.
 5. Stored items must be fully readable, insertable and extractable by other mods and by
-   automation.
+   automation — through the dedicated I/O block. The storage block itself exposes no
+   automation item-handler capability by default.
 6. Stored data must be reliable.
 7. Item data must **never** live in chunk data (no chunk ban from large inventories). It belongs
    in a database outside the chunk / world-info files, as requested.
@@ -142,6 +151,27 @@ effect of an unrelated change; version moves are roadmap items.
 9. Exposing the contents to other mods' automation must not itself cause lag.
 10. `docs/` records roadmap, important decisions and things code cannot show. It is not a
     code dump. Reference mods are cloned into the workspace's existing `_references/` folder.
+11. **No distance limit on opening or using the storage UI.** Other mods that implement
+    remote clicking must be able to open it; the mod must not add a "too far away" gate.
+12. **A dedicated I/O block is the only automation gateway.** It must handle input, output
+    and the operations automation needs, in both directions. Its transfer speed is adjustable;
+    the configurable maximum defaults to unlimited. The two additional blocks (I/O, Extender)
+    may be left until the main block is implemented and verified.
+13. **An Extender extends one main block's structure.** It can be interacted with like the
+    main block and I/O blocks can connect to it. An extender structure that touches two main
+    blocks is invalid, so it can never proxy for two storages at once.
+14. **Storage records outlive blocks, including in creative mode.** Every storage has a unique
+    id. A command can give a storage block bound to an existing id only — never create a new
+    record. Records, even with no remaining block, are never automatically deleted. Commands
+    can list records and their data size and delete records the maintainer confirms are not
+    needed.
+15. **Copying a storage block is supported behind a config switch**, so one storage can
+    simultaneously exist in several locations after the maintainer enables it.
+16. **Ideas may be borrowed; nothing may be copied.** The implementation must be original.
+    No source code, assets, textures, models, language files, sounds, recipe data or distinctive
+    layouts may be copied from Applied Energistics 2, Refined Storage or any other mod. Reading
+    their source to understand behaviour and study interaction patterns is research; the
+    implementation is written independently from our own architecture notes.
 
 Everything about *how* to meet these is still a proposal until recorded as accepted in
 [`docs/DECISIONS.md`](docs/DECISIONS.md). The current proposal is in
@@ -162,6 +192,27 @@ not part of the build.
   documentation. If a signature cannot be verified, say so instead of guessing.
 - Do not edit files under `_references/`. They are third-party checkouts under their own
   licences.
+
+## Originality — borrow ideas, never copy
+
+The maintainer requires that this mod does not constitute plagiarism of any other mod. This
+is a project invariant, not a preference.
+
+- **Allowed:** learning concepts, data-model ideas and interaction patterns — for example
+  keyed storage with 64-bit amounts, a paged searchable terminal, a ghost crafting grid, a
+  storage bus model. Study how AE2 and Refined Storage behave as products; then design and
+  write our own code, assets and text from our architecture notes.
+- **Never:** copying, translating, decompiling-and-repasting, or lightly renaming another
+  mod's classes, methods, algorithms, mixins, data generators, resources, textures, models,
+  sounds, translation strings, recipes or distinctive screen layout. Do not include another
+  mod's jar or source in ours.
+- `REFERENCES.md` records behavioural findings with file/line evidence for verification. That
+  is research evidence, not an implementation checklist to transcribe. When writing code,
+  work from `ARCHITECTURE.md` and our own design, not side-by-side with upstream source.
+- Public API calls needed for optional interoperability (calling another mod's documented API
+  from our own adapter) are fine; do not copy their implementation to make the call.
+- If a design would be indistinguishable from another mod's distinctive expression, change
+  our design. Similar functionality is expected in this genre; copied expression is not.
 
 ## Architecture constraints for any implementation
 
@@ -187,9 +238,17 @@ until a recorded decision replaces them with evidence.
 7. **Fail visibly and safely.** Corruption, unsupported schema versions, failed writes and
    loading states must be observable and must not silently discard, duplicate or merge items.
    Unexpected exceptions are logged with context; they are never swallowed.
-8. **"Unlimited" has an explicit numeric contract.** The proposed choice is signed 64-bit
-   counts with overflow-safe insertion; whatever is chosen, an operation never wraps or
-   truncates a count silently.
+8. **"Unlimited" has an explicit numeric contract.** Counts are signed 64-bit with
+   overflow-safe insertion; an operation never wraps or truncates a count silently.
+9. **Automation only through an I/O block.** The main storage block and extenders hold no
+   automation item capability and never process pipe/hopper transfers themselves. Player UI
+   and crafting are not "automation I/O" and remain available on the main block.
+10. **A record is never deleted automatically.** Breaking or losing every block, a failed
+    load, an empty-looking record or a config change never deletes stored data. Only an
+    explicit, confirmed administrative delete removes a record.
+11. **Resolution comes from the maintainer's latest explicit decision.** When an earlier
+    proposal in this repository conflicts with one of the requirements above, update the
+    affected docs and code rather than preserving the stale proposal.
 
 ## Documentation duty
 

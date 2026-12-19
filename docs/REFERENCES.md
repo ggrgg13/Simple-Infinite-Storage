@@ -23,6 +23,11 @@ is not a build dependency and was not compiled or run by us. Source reading was 
 files listed below. Third-party code remains under its own licence (see each checkout's
 licence file); we quote only small facts and line references.
 
+**How these references may be used:** for research and verification only. The implementation
+must be original; no code, assets, text, recipes or distinctive layouts are copied from these
+repositories. The binding rule is in ADR-020 and `AGENTS.md` ("Originality — borrow ideas,
+never copy").
+
 ## Pinned clones
 
 | Repository | Upstream | Branch | Commit at clone | Commit date | Local size (approx.) |

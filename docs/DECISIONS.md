@@ -11,12 +11,14 @@ settled question, and record new decisions here rather than only in a commit mes
 - **Proposed** — the current recommendation, written down so it can be discussed and tested.
   It is not a promise and must not be presented to the maintainer as settled.
 - **Superseded by ADR-nnn** — kept for history. Do not rewrite or delete the old entry; add a
-  new one that explains what changed and why.
-- One decision per entry: context, decision, consequences, and alternatives that were
-  rejected. If a fact later turns out to be wrong, correct the entry in place and note the
-  correction; do not quietly reverse the decision.
-- Open choices that still need the maintainer are in [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md);
-  each proposed entry below names the question that can turn it into an accepted one.
+  new one that explains what changed and why. Where the maintainer has explicitly replaced a
+  proposed rule (for example exclusive binding), the entry is rewritten to the accepted rule
+  with a note saying what it replaced, so the current rule is unambiguous.
+- Open choices are in [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md); resolved ones are listed there
+  with the deciding ADR.
+- Decisions from the first design review (I/O block, Extenders, copying, commands, no distance
+  gate, originality) were given directly by the maintainer. They are Accepted here even where
+  implementation details remain open in a separate question.
 
 ---
 
@@ -27,27 +29,32 @@ settled question, and record new decisions here rather than only in a commit mes
 **Decision.** The mod targets Minecraft 1.21.1 on NeoForge, Java 21, and must work on a
 dedicated server as well as in single-player. It is not a client-only mod.
 
-**Consequences.** The client/server split matters from the first line of code: item data,
-recipe resolution and all mutations are server-side; the client only renders what it is sent
-and sends intents. The planned toolchain is ModDevGradle with the 1.21.1 NeoForge line; its
-exact pins are confirmed when the project is scaffolded. 1.21.1 predates NeoForge's default
-mod-loader declaration, so metadata must declare the Java FML loader explicitly — a missing
-loader makes the client reject the mod at load time even though the build succeeds.
+**Consequences.** All item data, recipe resolution and mutations are server-side; the client
+renders what it is sent and sends intents. The planned toolchain is ModDevGradle with the
+1.21.1 NeoForge line; exact pins are confirmed when the project is scaffolded. 1.21.1 requires
+metadata to declare the Java FML loader explicitly — a missing loader makes the client reject
+the mod at load time even though the build succeeds.
 
 ---
 
-## ADR-002 · First version is one item-storing block with a crafting table
+## ADR-002 · One storage block first; I/O and Extender later; items only; no power cost
 
-**Status:** Accepted scope from requirements; "items only, no network/power" is **Proposed**
+**Status:** Accepted (maintainer requirements and answers to Q-08, Q-09)
 
-**Decision.** The player gets a single block that stores items without capacity or type
-limits and includes crafting-table functionality. The first version is not a storage network
-and does not add fluids, energy, channels, power or pattern auto-crafting.
+**Decision.** The product is one storage block with unlimited item capacity and types plus
+crafting-table functionality, delivered and verified first. Two additional blocks follow as
+separate milestones: a dedicated I/O block (the only automation gateway) and an Extender block
+that extends a main block's structure. They are not part of the main block's first
+implementation.
 
-**Consequences.** The design can stay focused on one authoritative store per block and one
-interface. The engine's item identity is item-specific; a generic resource abstraction is not
-built speculatively. If other resources or a network are wanted later, they get their own
-decision and, where necessary, their own schema migration.
+Only items are supported for now; fluids, gases, energy and chemicals are not planned for the
+releasable feature set. There is no power, upkeep, channel or per-use resource cost: the recipe
+is the cost. The goal is to minimise resource hassle, not to add another consumable.
+
+**Consequences.** The engine's identity is item-specific; no speculative generic-resource
+framework. One authoritative record per storage; the I/O block and Extenders are ports and
+structure, never separate stores. The first usable milestone is the main block alone; the
+"fully usable by automation" requirement completes at the I/O milestone.
 
 ---
 
@@ -56,262 +63,268 @@ decision and, where necessary, their own schema migration.
 **Status:** Accepted (maintainer requirement)
 
 **Decision.** A shaped 3×3 recipe with every outer slot a chest and the centre a crafting
-table produces the block.
+table produces the main storage block.
 
-**Consequences.** This is a data-generated recipe, not hard-coded crafting logic. Whether the
-chest ingredient is the vanilla chest item or a chest tag accepting modded chests is a small
-implementation choice; the default is the vanilla item exactly as requested. The recipe
-grants an unbound block; how a block that already carries a storage id is obtained and moved
-is ADR-010.
+**Consequences.** Generated recipe data, not hard-coded logic. Default ingredient is the
+vanilla chest item exactly as requested; accepting modded chests via a tag is a small later
+choice if wanted. The recipe grants an unbound block; id-carrying blocks come only from an
+existing record via breaking/copying/command (ADR-010, ADR-016). Recipes for the I/O and
+Extender blocks are decided in their own milestones.
 
 ---
 
 ## ADR-004 · Contents live in a save-scoped database, never in chunk or block-entity data
 
-**Status:** Accepted (maintainer requirement)
+**Status:** Accepted (maintainer requirement; confirmed again in the review)
 
 **Decision.** All stored item data lives in a database under the world save's own folder.
-Chunk data and block-entity saved data contain no items, counts or type lists. The block entity
-holds only a fixed-size reference and binding state.
+Chunk data and block-entity saved data contain no items, counts or type lists. The main block
+entity holds only a fixed-size record id and binding state; Extenders hold none; I/O blocks
+hold neither.
 
-**Why this is stronger than "like AE2".** AE2 does not keep its ME contents in an external
-database: the 1.21.1 source studied serialises each storage cell's contents into that cell
-item's data components, and the drive holds the cells. Refined Storage 2 in the version studied
-keeps storages in a world-scoped `SavedData` repository, still one NBT world-data file. Both
-decouple logical storage from the drive block, which is the lesson worth taking. Neither
-removes the payload from item data or a world data file, which is what our requirement needs.
-Evidence: [`REFERENCES.md`](REFERENCES.md).
+**Why this is stronger than "like AE2".** AE2 does not keep ME contents in an external
+database: the 1.21.1 source serialises each storage cell's contents into that cell item's data
+components, and the drive holds the cells. Refined Storage 2 in the version studied keeps
+storages in a world-scoped `SavedData` repository, still one NBT world-data file. Both
+decouple logical storage from the drive block; neither removes the payload from item data or a
+world data file. Evidence: [`REFERENCES.md`](REFERENCES.md).
 
 **Consequences.**
 
-- Chunk save/load/unload cost and chunk size are independent of inventory size. This is the
-  primary chunk-ban defence.
-- Copying or backing up a save must include the database folder; deleting the save deletes its
-  storages; another save can never see them.
-- The block entity cannot reconstruct contents on its own. It asks the engine by record id, and
-  must handle "not loaded yet" and "unavailable" honestly.
-- There is no fallback that writes items into chunk NBT when the database fails. A fallback
-  would violate this decision and hide the failure.
+- Chunk save/load/unload cost and chunk size are independent of inventory size. Primary
+  chunk-ban defence.
+- Copying/backing up a save must include the database folder; deleting the save deletes its
+  storages; another save never sees them. One save has one database shared across dimensions.
+- The block entity cannot reconstruct contents alone; it asks the engine by record id and must
+  handle not-loaded and unavailable honestly.
+- No fallback writes items into chunk NBT when the database fails.
 
 ---
 
 ## ADR-005 · Use embedded SQLite in WAL mode as the storage engine
 
-**Status:** Proposed — depends on the storage-engine spike; see Q-02
+**Status:** Accepted after design review (Q-02; maintainer delegated the choice between database and RS-style persistence). Still subject to the packaging/benchmark spike as a go/no-go on SQLite specifically.
 
-**Decision.** Bundle a SQLite JDBC driver with the mod and keep one SQLite database per world
-save in WAL mode. The engine uses transactions and indexes; the full key payloads and amounts
-live on disk, with a compact in-memory directory for loaded records.
+**Decision.** Bundle a SQLite JDBC driver and keep one SQLite database per world save in WAL
+mode. Transactions and indexes; full keys and amounts live on disk; a compact directory of
+loaded records lives in memory.
 
-**Why SQLite rather than a world-data file.**
+**The question asked: is a database necessary, or is Refined Storage's storage approach
+enough?** Two things were conflated and are separated here.
 
-- ACID transactions, a write-ahead log and crash recovery are exactly the reliability features
-  required; SQLite is the most widely deployed embedded engine that provides them.
-- A B-tree index gives point lookup, ordered iteration and paging without loading every record.
-  Nothing needs to encode or decode the whole inventory at save time.
-- One file plus its WAL/SHM companions is easy to back up and carry with a save. WAL suits
-  many small mutations followed by occasional checkpoints.
-- It is mature on Windows, Linux and macOS, including the platforms dedicated servers use.
+- **Logical data structure:** a keyed map from complete item identity to a 64-bit amount, plus
+  indexes for search/sort, is the right model and does not itself require a database. Refined
+  Storage's abstraction for this (typed resources with long amounts, separate view / insert /
+  extract contracts, storage decoupled from the block) is enough as an idea. Our engine uses
+  that shape.
+- **Persistence:** RS 2.0.10's actual persistence is one world-scoped `SavedData` whose codec
+  decodes the whole `UUID → storage` map on load and encodes the whole map on save
+  (`StorageRepositoryImpl`; evidence in `REFERENCES.md`). That is fine at ordinary network
+  scale but not for this project's requirements of unlimited distinct types with no open/save
+  lag and reliable per-operation durability. It materialises every type in memory as NBT
+  objects, grows memory and save time linearly with all stored data, rewrites one world-data
+  file each save, and has no per-operation transaction journal.
 
-**Costs and risks that must be checked by a spike, not assumed away.**
+So: **the database is needed for persistence, not for the data model**, and an embedded
+database is the practical way to get transactions, crash recovery and indexed paging without
+writing a storage engine from scratch. SQLite is chosen over a custom file format or a
+pure-Java store for maturity and WAL/ACID properties.
+
+**Costs and risks proven by spike, not assumed away.**
 
 - The JDBC driver ships native libraries, adds roughly ten to twenty megabytes to the jar (to
-  be measured), and must load its native part on every supported OS and architecture. This is
-  normally handled by the driver's own extraction, but it must be verified inside a NeoForge
-  mod jar on Windows and Linux at minimum.
-- It is a bundled third-party dependency and its licence notices must ship. `jarJar` may be
-  involved; the exact packaging method belongs to the build, not this log.
-- SQLite permits one writer at a time. Our single-writer design turns that into an advantage
-  (no lock contention), but a stray second connection from another thread or a second process
-  opening the same save is a hazard. The database is private to the mod's engine.
-- Throughput for the expected workloads and behaviour at a million-plus types are unmeasured
-  until the spike. If SQLite fails the spike, the fallback is a pure-Java embedded store
-  evaluated on the same acceptance criteria — not a hand-rolled file format by default.
+  measure), and must load on Windows/Linux/macOS and supported architectures inside a mod jar.
+- It is a bundled third-party dependency; licence notices must ship; packaging (`jarJar`)
+  belongs to the build.
+- SQLite allows one writer; our single-writer design makes that an advantage, but the database
+  must be private to the engine and never opened by a second connection/process.
+- Behaviour and throughput at a million-plus types are unmeasured until SPD-01. If SQLite
+  specifically fails packaging or benchmarks, a new decision may choose a pure-Java embedded
+  store evaluated on the same criteria — not a silent fallback to SavedData or chunk NBT.
 
 ---
 
 ## ADR-006 · Rejected persistence substrates
 
-**Status:** Proposed as rejections; they follow from ADR-004 and the performance requirements
-
-These were considered and are not the plan. They are recorded so a future reader does not
-"simplify" the mod back into one of them.
+**Status:** Accepted (follows from ADR-004 and the performance requirements)
 
 | Substrate | Why not |
 |---|---|
-| Block-entity NBT with an inventory inside the block | Violates ADR-004 outright. Chunk payload grows with contents; the block cannot survive large contents; it is the chunk-ban failure mode we were asked to avoid. |
-| Item stack NBT / data components, as AE2 storage cells do | The database would be an item stack. It is copied with the item, limited by NBT/packet size, vulnerable to item destruction, and two copies of a stack would be two copies of the database. Wrong tool for a fixed block with a store larger than any stack. |
-| One world-scoped `SavedData` NBT file, as RS 2 uses | Proven for ordinary scales, and better than chunk data. But the whole stored map is decoded into memory and encoded back into one tag; save cost and temporary memory are linear in total stored data, with a second full copy held by the world data file. It also has the classic single-file rewrite exposure on crash. Our requirement explicitly includes very large distinct-type counts; this design is the scaling bottleneck we are avoiding. |
-| In-memory only, saved at world save | Loses everything since the last save on crash; save itself becomes an O(N) pause. Not reliable. |
-| Custom append-only log / flat file | Attractive for write throughput, but requires implementing indexing, torn-write detection, compaction, checksums and recovery correctly. Only justified if the embedded-database spike fails; it is not a first choice. |
+| Block-entity NBT inventory | Violates ADR-004; chunk payload grows with contents; the chunk-ban failure mode we must avoid. |
+| Item stack NBT / data components, as AE2 storage cells | The database would be an item stack: copied with the item, limited by NBT/packet size, lost with item destruction, two copies would be two databases. Wrong for a fixed block. |
+| One world-scoped `SavedData` NBT map, as RS 2.0.x | Whole map decoded and encoded on every load/save; memory and save stall grow with all stored data; NBT object overhead and practical limits; no per-operation transaction journal. See ADR-005. |
+| In-memory only, saved at world save | Loses everything since last save on crash; save becomes an O(N) pause. Not reliable. |
+| Custom append-only log / flat file | Requires correct indexing, torn-write detection, compaction, checksums and recovery. Only if the embedded-database spike fails; never a first choice. |
 
 ---
 
 ## ADR-007 · One authoritative engine, with an explicit durability boundary
 
-**Status:** Proposed — durability window is Q-03
+**Status:** Accepted direction after design review (Q-03 delegated to the architect). Exact commit interval and queue bounds are set from measurement.
 
-**Decision.** The engine is the only component that may change stored contents, and it is
-authoritative on the server. Loading is asynchronous and is a visible state. Persistence is
-done by a single writer using group commit: operations are applied in memory as they are
-accepted and flushed as durable transactions in batches, with a full flush on clean world save
-and shutdown. A strict synchronous mode is kept as the reliability-first alternative.
+**Decision.** The engine is the only component that changes stored contents and is
+authoritative on the server. Loading is asynchronous and visible as a state. A single writer
+persists with group commit: operations apply in memory when accepted and become durable in
+batches; a clean world save and shutdown flush everything. A configurable strict mode commits
+synchronously before an operation returns.
 
-**What "accepted" means for durability.** It does not mean "already on disk". It means the
-engine's in-memory state has changed and the operation will be flushed. An operation is
-durable only when its transaction commits. On a crash, committed transactions are recovered;
-the in-memory operations of the last unflushed window may be lost. The window is bounded by
-the flush policy and queue capacity, and the loss is always a suffix of recent operations, not
-a partial transaction and not a random hole.
+**The maintainer's requirement:** do not lose items easily, while keeping high I/O throughput.
+Group commit is the default balance; strict mode is the zero-loss option.
 
-**Why not fsync every operation by default.** Dedicated-server ticks and automation can issue
-hundreds of transfers per tick. Waiting for a durable commit on each one on the server thread
-is a latency hit and a stutter source. Batching one fsync over many operations amortises it.
-Why not asynchronous-without-a-bound: an unbounded queue just postpones the stall and risks
-data loss the user cannot reason about. Back-pressure and a bounded window are part of the
-decision, not an optimisation to add later.
+**What is guaranteed in plain terms.**
 
-**Consequences.** The guarantee is testable: kill the process at any point, reopen, and the
-state must equal a valid committed prefix. If the maintainer prefers zero loss of any accepted
-operation, strict mode becomes the default and the performance targets are re-evaluated
-accordingly.
+- Each insert, extract, transfer or craft is one atomic transaction.
+- A committed batch survives any crash or power loss and is fully recovered together.
+- A crash can lose only a suffix of very recent accepted-but-not-yet-flushed operations. It
+  never leaves a partial transaction, never creates a duplicate, and never leaves random holes
+  in committed data. The loss window is bounded by the flush policy and queue limit and is
+  kept small; its exact value is measured in SPD-01.
+- Clean shutdown and world save lose nothing accepted.
+- Strict mode removes the window for accepted operations at the cost of waiting for disk per
+  operation. It is documented, configurable and tested on the same crash harness.
+
+**Why this balance.** A raw fsync on every pipe call on the server thread can turn automation
+bursts into stutters, which conflicts with the performance requirement. Batching one disk
+commit over many operations keeps throughput high. An unbounded queue would merely postpone the
+stall and make loss unpredictable, so the queue is bounded and applies back-pressure. Because
+one bulk transfer is a single count delta, a huge logical amount does not create huge
+persistence work — the delta is small regardless of quantity.
 
 ---
 
 ## ADR-008 · A stored type is the whole item stack identity
 
-**Status:** Proposed — architecture principle, not yet tested against all component edge cases
+**Status:** Proposed — architecture principle still to be proven by the identity spike
 
-**Decision.** Identity is item plus all data components, with count excluded. Keys are compared
-by their canonical encoded bytes. Hashes or fingerprints only accelerate lookup; a fingerprint
-match is confirmed against the full key.
+**Decision.** Identity is item plus all data components, count excluded. Keys are compared by
+canonical encoded bytes. Hashes/fingerprints only accelerate lookup; a fingerprint match is
+confirmed against the full key.
 
-**Why.** In 1.21.1 an ItemStack is far more than an item id: enchantments, custom names, potion
-contents, written-book pages, damage, container contents and modded components all distinguish
-two stacks players expect to be different. Storing by item id would merge them and corrupt
-both. Even a strong hash alone is unsafe as the final identity because collisions, while rare,
-would silently mix items.
+**Why.** In 1.21.1 an ItemStack carries enchantments, custom names, potion contents, book
+pages, damage, container contents and modded components. Storing by item id would merge
+different stacks and corrupt both. A hash alone is unsafe as final identity because a
+collision would silently mix items.
 
-**Consequences.** Keys can be large; they belong on disk, not duplicated in every directory
-entry. Some components may contain registry-aware or non-canonical data; the encoding must be
-canonical and round-trip exactly. A key that cannot be resolved after a mod is removed is kept
-opaque rather than deleted (ADR-004 consequences). Test coverage must include parameterised
-and modded stacks, not just plain vanilla items. A stack's count is never part of the key.
+**Consequences.** Keys can be large and belong on disk, not duplicated in every directory
+entry. Encoding must be canonical and round-trip exactly. Unresolvable keys (removed mod) are
+kept opaque, not deleted (ADR-004). Tests include parameterised and modded stacks. Amount is
+never part of the key.
 
 ---
 
-## ADR-009 · Amounts are 64-bit, with overflow-safe arithmetic
+## ADR-009 · Amounts are 64-bit, overflow-safe
 
-**Status:** Proposed — see Q-01
+**Status:** Accepted (maintainer answer to Q-01: 64-bit is sufficient)
 
-**Decision.** Each type has one amount, independent of the item's max stack size, stored as a
-signed 64-bit integer. Insert adds only what fits without overflowing; the remainder is
-returned. Extraction, crafting consumption and comparisons never truncate. Under this model
-"unlimited" means no configured capacity, with a practical ceiling around 9.2×10^18 units of
-one type — the same order AE2 and Refined Storage use. Going beyond requires arbitrary-precision
-amounts, which is the alternative in Q-01.
+**Decision.** Each type has one amount independent of the item's max stack size, stored as a
+signed 64-bit integer. Insert adds only what fits without overflowing and returns the rest.
+Extraction, consumption and comparison never truncate or wrap. "Unlimited" means no configured
+capacity with a practical ceiling around 9.2×10^18 units of one type.
 
-**Consequences.** Amount size does not affect operation cost. Stack limits are presentation
-and per-call transfer limits only: an unstackable item can have amount one million. At the
-capability boundary 64-bit counts do not fit `int` or an ItemStack; ADR-013 defines the safe
-conversion. Tests must cover Long.MAX_VALUE arithmetic, add-to-overflow and extract-all.
+**Consequences.** Amount size does not affect operation cost. Stack limits are presentation and
+per-call transfer limits only: an unstackable item can have amount one million. At the
+capability boundary 64-bit counts do not fit int or ItemStack; ADR-013 defines the conversion.
+Tests cover Long.MAX_VALUE arithmetic, add-to-overflow and extract-all. Arbitrary-precision
+amounts are not wanted.
 
 ---
 
-## ADR-010 · The record outlives the block; binding is exclusive
+## ADR-010 · Records outlive blocks; commands inspect, recover and explicitly delete
 
-**Status:** Proposed — exact break/reclaim behaviour is Q-04
+**Status:** Accepted (maintainer answers to Q-04 and Q-10)
 
-**Decision.** A storage record has an id independent of its block position. The block item
-dropped on break carries the id; replacing it rebinds the same record. Contents are never
-deleted just because the block was broken. A record is bound to at most one active block;
-copies of a bound item cannot drive the same record concurrently.
+**Decision.**
 
-**Why.** The data is worth more than the block. Dropping items into the world or deleting
-them on break is impossible at infinite scale. Keying by position alone would also make a
-moved block lose access. Binding an id to an item makes the storage movable without touching
-item payloads.
+- Every storage record has a unique id independent of position. Breaking its block — by a
+  player in any game mode including creative, or by any other cause — never deletes the
+  record; the dropped block item carries the id so the same storage can be placed again.
+- A command can give a storage block bound to an existing id only. It cannot create a new
+  record. Unknown ids are refused. This recovers a storage whose binding item was lost.
+- Records are never automatically deleted: not when no block remains, not when chunks unload,
+  not when the record looks empty, not on failed load or config change. The maintainer's
+  reason: it is not feasible to verify that every block has truly been destroyed.
+- Commands can list all records and their data size so an administrator can identify what
+  exists and delete what is genuinely not needed.
+- Deleting a record is an explicit administrative action with confirmation. It is the only
+  bulk deletion path.
 
-**Consequences and hazards.** Creative pick-block and commands can duplicate an id-bearing
-item; exclusive binding must be enforced server-side. A placement attempt against an already
-active record must fail visibly or be assigned a fresh record according to Q-04; it must never
-open a second path to live contents. If the binding item is destroyed, an admin reclaim path
-is needed. Empty unbound records can be garbage-collected; non-empty ones never are
-automatically. The block item's own components must stay small: an id, not the contents.
+**Replaces.** The earlier proposed rule that a record is bound to at most one active block.
+Multiple deliberate bindings are now allowed when copying is enabled (ADR-016); the exclusive
+rule survives only as the behaviour when copying is disabled.
+
+**Consequences.** The database keeps orphans until an administrator deletes them, so a record
+registry and size accounting are required, not optional. Logs and listing output must stay
+summary-level and never dump whole inventories. Deleting a record that blocks still point to
+makes those blocks invalid; they must not silently bind another record. Exact confirmation
+rules for bound/non-empty records are Q-15; recommended default is refuse unless forced.
 
 ---
 
 ## ADR-011 · The menu is paged; the client is never sent the whole inventory
 
-**Status:** Proposed (direct consequence of the performance requirement)
+**Status:** Proposed (direct consequence of the performance requirement; direction confirmed by UI answers)
 
-**Decision.** Open, scroll, search and sort are queries for bounded pages. Amounts are sent
-as 64-bit values. Client actions are intents executed on the server; responses are affected
-rows plus player slot updates, tied to a view version. No packet ever enumerates all types,
-and no save path serialises the live maps into NBT.
+**Decision.** Open, scroll, search and sort are queries for bounded pages. Amounts travel as
+64-bit values. Client actions are intents executed on the server; replies are affected rows
+plus player slot updates tied to a view version. No packet enumerates all types; no save path
+serialises live maps into NBT.
 
-**Consequences.** Opening cost is bounded by page size, not by N elements. Search and sort
-need server-side indexing or bounded query work; a sort over all types per keystroke is a
-full scan and must be replaced by an index or an explicitly asynchronous, cancellable job.
-The client cannot compute recipes or authoritative amounts on its own. The protocol is
-versioned with the mod; a payload change is a compatibility event.
+**Consequences.** Open cost is bounded by page size, not N. Search/sort need server-side
+indexes or bounded query work; sorting all types per keystroke is a full scan and must become
+an index or an explicitly asynchronous, cancellable job. The client cannot compute
+authoritative amounts or recipe results alone. Payload changes are protocol changes.
 
 ---
 
 ## ADR-012 · Crafting is an engine operation on a ghost grid
 
-**Status:** Proposed — scope is Q-05
+**Status:** Accepted (maintainer answer to Q-05: follow the recommendation)
 
-**Decision.** The first version offers a crafting-table mode with a ghost 3×3 grid, vanilla
-plus datapack/mod-provided crafting recipes from the server's recipe manager, a result and
-craftable-count preview, bounded shift-crafting, and atomic consumption of ingredients with
-remainder handling. It is not pattern auto-crafting and does not provide a crafting CPU or
-crafting stock.
+**Decision.** First version offers a crafting-table mode in the terminal with a ghost 3×3 grid,
+vanilla plus datapack/mod-provided crafting recipes from the server recipe manager, result and
+craftable-count preview, bounded cancellable shift-crafting, and atomic consumption of
+ingredients with remainder handling. It is not pattern auto-crafting and provides no crafting
+CPU or crafting stock.
 
-**Why ghost slots rather than a real item grid.** Real stacks in a grid would take items out of
-the store into a temporary inventory that must be saved with the menu or refunded on every
-disconnect/crash, creating a second place where items live. Ghost slots keep every item in
-the engine until the craft happens, so there is one owner and one atomic transition.
+**Why ghost slots.** Real stacks in a grid would take items out of the store into a temporary
+inventory that must be saved with the menu or refunded on every disconnect/crash — a second
+place where items live. Ghost slots keep every item in the engine until the craft happens.
 
-**Consequences.** Ingredients are reserved and consumed in the same server-side operation as
-the result is produced; simulation reports exactly what would be consumed and produced.
-Remainders (buckets, bottles, modded containers) must be handled or the recipe refused, never
-silently voided. Repeated crafting runs in bounded batches with cancellation so "craft as many
-as possible" with millions of ingredients cannot lock the server. Recipe lookup must not scan
-every recipe on each keystroke at large modpack sizes; measurement belongs to the crafting
-milestone. Recipes needing a real catalyst item in the grid cannot be ghost-crafted and must
-be reported honestly.
+**Consequences.** Ingredients are reserved and consumed in the same server-side operation that
+produces the result; simulation reports exactly what would be consumed/produced. Remainders
+(buckets, bottles, modded containers) are handled or the recipe refused, never silently voided.
+Repeated crafting runs in bounded batches with cancellation. Recipe lookup must not scan every
+recipe per keystroke. Recipes needing a real catalyst in the grid cannot be ghost-crafted and
+must be reported honestly. Recipe book/JEI/EMI integration is a later optional item.
 
 ---
 
-## ADR-013 · Automation uses a virtual-slot capability; long counts get a long-aware path
+## ADR-013 · Automation capability is a virtual-slot view, located on the I/O block
 
-**Status:** Proposed — boundary semantics are Q-06 and need an empirical spike
+**Status:** Location Accepted (I/O block only); boundary semantics Proposed pending Q-06 and the automation spike
 
-**Decision.** Provide NeoForge's standard item-handler capability on every face as a stateless
-adapter over the engine. The view offers one virtual slot per stored type. Insertion is routed
-by the offered stack's identity regardless of slot; extraction and reads address the type
-shown at that slot. Per-call amounts that leave the capability are capped at what the item's
-own maximum stack size can carry, so nothing is ever returned wrapped, truncated or as an
-invalid oversized stack. Full 64-bit counts remain available to the mod's own API, the UI, and
-later native adapters for mods that have a long-aware storage abstraction (AE2 and Refined
-Storage both do; their exact integration points must be read from the pinned sources first).
+**Decision.** The main storage block and Extenders expose no item-handler capability. The I/O
+block provides NeoForge's standard item-handler capability on its faces as a stateless adapter
+over the engine. The view offers one virtual slot per stored type. Insertion is routed by the
+offered stack's identity regardless of slot; extraction and reads address the type shown at
+that slot. Recommended per-call amounts leaving the capability are capped at what the item's
+own maximum stack size can carry, so nothing is returned wrapped, truncated or as an oversized
+stack. Full 64-bit counts remain available through the mod's own long-aware API; optional
+native adapters for long-aware mods are parked.
 
 **Why this shape.** Generic automation knows how to push into any slot and pull from a named
-slot, but it has no notion of a type that does not yet occupy a slot. Slot-routed insertion
-would make it impossible for a pipe to introduce a new type. Conversely, wrapping a 64-bit
-amount into an int would corrupt counts or hand out stacks larger than a pipe can move.
-AE2's comparable adapter is informative: it exposes generic storage as an item handler and
-uses a saturated int cast; our recommendation is deliberately more conservative at that
-boundary and preserves the exact count elsewhere.
+slot, but has no notion of a type not yet occupying a slot. Slot-routed insertion would make
+it impossible for a pipe to introduce a new type. Wrapping 64-bit amounts into int would
+corrupt counts or hand out stacks a pipe cannot move. AE2's comparable adapter saturates to a
+large int stack; our recommendation is more conservative at that boundary, and Q-06 asks the
+spike to compare both against real automation.
 
-**Consequences.** A third-party consumer that inspects every slot still pays for its own scan;
-we make each access cheap and never scan ourselves (see the honest limit in ARCHITECTURE).
-A caller wanting more than a stack keeps calling; the engine remains the authority on how
-many calls succeed. View identity and change notification must be defined and tested against
-real automation, including a hopper-like consumer and at least one pipe/storage-bus style mod.
-Native AE2/RS adapters are optional, later work and never a prerequisite for the block to
-function; their failures must not crash or disable the base capability.
+**Consequences.** A third-party consumer scanning every slot still pays for its own O(N) scan;
+we make each access cheap and never scan ourselves. A caller wanting more than a stack calls
+again. Slot identity/change notification, not-ready behaviour and unresolvable-type visibility
+must be defined and tested with a hopper-like caller and real pipe/storage-bus automation.
+Native AE2/RS adapters are optional later work and never a prerequisite. The earlier "every
+face of the main block" is replaced by "I/O block only".
 
 ---
 
@@ -319,15 +332,14 @@ function; their failures must not crash or disable the base capability.
 
 **Status:** Accepted (maintainer requirement and established habit)
 
-**Decision.** Track `docs/` in git. It holds requirements, roadmap, decisions and their
-reasoning, open questions, reference pins and verified lessons — material a reader cannot
-recover from code. It does not hold code, API signatures or class-by-class design.
+**Decision.** Track `docs/` in git. It holds requirements, roadmap, decisions and reasoning,
+open questions, reference pins and verified lessons — material a reader cannot recover from
+code. It does not hold code, API signatures or class-by-class design.
 
-**Consequences.** Completed roadmap items stay in place with their status rather than being
-deleted. Superseded decisions stay with a pointer to the replacement. Root `README.md` is the
-maintainer's and is never edited by agents. Details that belong in code comments are written
-there when code exists; if a reader needs the *why*, it belongs in both places only if the code
-cannot carry it.
+**Consequences.** Completed roadmap items stay in place with status rather than being deleted.
+Superseded decisions stay with a pointer to the replacement. Root `README.md` is the
+maintainer's and is never created or edited by agents. Reasons live in docs and in code
+comments where code exists.
 
 ---
 
@@ -337,11 +349,125 @@ cannot carry it.
 
 **Decision.** Reference repositories are cloned outside this repository, into the workspace's
 existing `_references/` folder beside the project. Clones are shallow, single-branch, at a
-branch/tag relevant to 1.21.1, and never committed or added to the build. Pins and verified
+branch/tag relevant to 1.21.1, never committed or added to the build. Pins and verified
 findings are recorded in [`REFERENCES.md`](REFERENCES.md).
 
-**Consequences.** The workspace folder is shared with the maintainer's other mod, so clone
-directory names must not collide with existing entries. SHA pinning: the commit hash recorded
-at clone time is the evidence; the clone itself may later be refreshed. References are
-third-party code under their own licences and must not be edited. Moving to a new Minecraft
-line means re-checking pins, not assuming old findings still hold.
+**Consequences.** The folder is shared with the maintainer's other mod; names must not collide.
+The commit hash recorded at clone time is the evidence. References are third-party code under
+their own licences and must not be edited. A new Minecraft line means re-checking pins and
+findings.
+
+---
+
+## ADR-016 · One storage can be copied to several locations behind a config switch
+
+**Status:** Accepted feature (maintainer requirement). Exact way a copy is produced and the switch's default are Q-12.
+
+**Decision.** A storage block item can carry a record id. When the copying config is enabled,
+placing such an item while the record already has active blocks is allowed and creates another
+main block bound to the same record. Several placed blocks in different locations then all
+read and write the same storage through the engine. The previous exclusive-binding rule is
+replaced by this configurable behaviour; with the switch off, exclusive binding applies and
+the duplicate placement is visibly refused.
+
+**Why it is coherent.** There is still one record and one authority. Copies are additional
+views, not replicas; there is no synchronisation and no chance of divergence. Copies in
+different chunks unload independently; the record lives in the database.
+
+**Consequences.** Binding is record → set of block references, not a single owner. The
+retention rule is unchanged: losing any or all copies never deletes the record. A copied item
+is a genuine duplication vector by design only when the config allows it; with the switch off
+it cannot be used to open a second path. Turning the switch off later stops new copies but
+does not break, delete or split existing ones. How a player obtains a copy (creative
+pick-block, a command, a UI action) must be decided in Q-12; the existing-id give command is
+administrator tooling, not necessarily the player-facing copy mechanic. Extender conflict rules
+count physical main blocks, so two copies adjacent to one extender structure still invalidate
+that structure (ADR-018).
+
+---
+
+## ADR-017 · The I/O block is the sole automation gateway, bidirectional with adjustable speed
+
+**Status:** Accepted requirement (maintainer design). Modes and rate details are Q-13.
+
+**Decision.** Automation cannot insert into or extract from a storage block directly; the
+main block exposes no item capability for it. A dedicated I/O block attaches to a valid main
+or Extender structure and handles both input and output and the operations automation needs.
+Its transfer speed is adjustable. A server config caps the maximum speed; the default maximum
+is unlimited (bounded only by the data structure's 64-bit amount and by the caller/destination).
+The I/O block is delivered after the main block is implemented and verified.
+
+**Consequences.** One adapter location to test for compatibility and rate limiting; the main
+block's terminal is not an automation inventory. Idle I/O does nothing per tick unless an
+active mode is chosen. "Unlimited" removes our throttle; it does not promise materialising
+9.2×10^18 item stacks through a pipe — bulk direct transfers are one engine count change,
+capability calls remain int/stack-bounded. Exact direction settings, rate unit, separate or
+shared budgets, active pull/push versus passive capability, and config shape are Q-13 with
+recommendations in `ARCHITECTURE.md`. Invalid attachment or conflict puts the I/O block in an
+inert/not-ready state; it never creates a record or falls back to direct storage access.
+
+---
+
+## ADR-018 · Extenders form a single-main structure; two mains make it invalid
+
+**Status:** Accepted core requirement (maintainer design). Connectivity and invalidity scope are Q-14.
+
+**Decision.** Extender blocks connect to a main block and to each other to form one structure.
+An Extender acts as an extension of its main: it can be interacted with like the main block
+(opens the same terminal) and I/O blocks can attach to it exactly as to the main. A connected
+structure that touches two main blocks is invalid, so it can never proxy for two storages or
+have to choose one. Extenders hold no items or record id of their own.
+
+**Consequences.** Structure membership is derived by graph connectivity from the main block
+and cached; no per-tick traversal. Valid component contains exactly one physical main block.
+Two main blocks invalidate the Extender structure for any two physical mains, proposed even
+if they are copies of one record. Recommended treatment: conflicting Extenders and I/O
+attached through them are inert, while each main remains independently usable at its own
+position; whether "structure invalid" should also disable the mains is Q-14. An Extender
+component with no main is dormant. Breaking an Extender only changes topology and drops an
+ordinary Extender item; no data is affected. Topology changes on place/break/chunk load
+re-evaluate; an I/O block whose structure becomes invalid stops transferring.
+
+---
+
+## ADR-019 · No distance limit on opening or using the storage UI
+
+**Status:** Accepted (maintainer requirement)
+
+**Decision.** The mod adds no "player must be within N blocks" check to opening or using the
+storage terminal, on a main block or an Extender. Other mods implement remote block clicking;
+a distance gate here would make their legitimate remote access fail. The server accepts the
+terminal request regardless of distance or dimension and validates correctness and authority
+instead: valid player/menu, the target block still exists and belongs to the record, the
+record is ready, and each mutation is authorised and executed server-side. The menu is kept
+valid by binding, not by proximity; its validity check must not use a reach/distance test.
+
+**Consequences.** No `withinReach`/distance gate in the open or menu-validation path. This is
+not a claim that any player may do anything: server-side validation remains, and spectators
+remain read-only for mutations unless decided otherwise. Protection/permission hooks a server
+administrator deliberately installs are separate from our own distance rule. A block in an
+unloaded chunk may still show loading/unavailable; that is a readiness state, not a distance
+refusal. Remote access makes packet validation and rate limiting of scroll/search more
+important, since clients can issue requests without being nearby. Tests must open and use the
+UI from far away and another dimension.
+
+---
+
+## ADR-020 · Original implementation; references are for ideas and verification only
+
+**Status:** Accepted (maintainer requirement; non-negotiable)
+
+**Decision.** Simple Infinite Storage must not plagiarise other mods. AE2, Refined Storage and
+any other reference may be studied for concepts, behaviour and interaction patterns only. No
+source code, class/method text, mixins, algorithms copied line by line, data generators,
+assets, textures, models, sounds, language strings, recipes or distinctive layouts may be
+taken from them. Implementation is written independently from our own architecture notes.
+Reference checkouts stay outside the repo and are never bundled.
+
+**Consequences.** `REFERENCES.md` stores behavioural findings with evidence for verification,
+not implementation to transcribe. When coding, work from `ARCHITECTURE.md`, not side-by-side
+with upstream source. Public API calls needed for optional interoperability are fine; copying
+their implementation is not. UI follows AE2/RS interaction and search *patterns* for
+familiarity, with original implementation and art. If a design would be indistinguishable from
+another mod's distinctive expression, change our design. This rule is repeated in
+[`../AGENTS.md`](../AGENTS.md) and applies to every contributor and agent.
