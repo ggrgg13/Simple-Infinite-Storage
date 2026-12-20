@@ -1253,3 +1253,34 @@ special variant, the special only covers the leftover gap, and `isPlainStack` di
 both. The final jar is deployed to client/server and the dedicated server restarted with JEI
 and the final mod loaded. Positive special-variant fill through the graphical JEI click was not
 separately observed live in this pass; it is verified by the engine-backed planner tests.
+
+## ADR-034 · Single-source mod release version with packaged metadata verification
+
+**Status:** Accepted and implemented (maintainer request, 2026-12).
+
+**Decision.** `mod_version` in `gradle.properties` is the only mod release version a
+maintainer edits. `build.gradle` reads it once, uses it as `project.version` (which sets the
+archive version and jar filename), writes it to the manifest's `Implementation-Version`, and
+expands it into `META-INF/neoforge.mods.toml`, whose checked-in source keeps the placeholder.
+No Java class or generated resource holds a second release-version literal. `processResources`
+declares the version as a task input, because the source metadata template itself does not
+change when only the value does; without that declaration Gradle could reuse an old expanded
+file. The new `verifyModVersion` task is a dependency of `check` (and therefore `build`);
+after the jar is assembled it verifies the archive filename, manifest value and the single
+metadata version line all equal `mod_version`. A mismatch fails the build instead of
+publishing mislabelled metadata.
+
+**Scope.** Minecraft/NeoForge compatibility versions, dependency versions (SQLite/JEI), build
+tool versions and data format versions remain independent decisions. In particular
+`PersistenceWorker.SCHEMA_VERSION`, `IoPortSettings.FORMAT_VERSION`, the canonical key format
+and the network view version describe data/protocol compatibility and must never change just
+because the mod release changes. Historical mentions of an actual earlier artifact (for
+example `0.1.0` in ADR-032 or the SPD-01 measurement) stay as written; they are evidence, not
+version templates. The maintainer-owned root README is outside this mechanism.
+
+**Verification.** `build` passes 72 tests with zero failures/errors/skips, and its
+`verifyModVersion` check passes for the 0.1.0 release artifact. A temporary command-line
+override of `mod_version` (without editing the source value) rebuilt the jar under the new
+filename and produced matching manifest and embedded metadata values; the final standard
+build restored 0.1.0 artifacts. The packaged filename, manifest and embedded metadata were
+also inspected directly.

@@ -23,6 +23,8 @@ planning target), Q-19 (Linux/WSL real-jar run and real pipe mod), Q-20 (third-p
 slot-interaction mod runtime); Q-21 art direction is resolved and implemented. I/O settings v4
 adds whole-port output frequency in ticks alongside output speed (ADR-031). Start reading progress and acceptance evidence in
 [`ROADMAP.md`](ROADMAP.md), then measured results in [`PERFORMANCE.md`](PERFORMANCE.md).
+Mod release versioning is single-sourced from `mod_version` in `gradle.properties`; the build
+checks the jar filename, manifest and embedded NeoForge metadata for agreement (ADR-034).
 
 ## Contents
 

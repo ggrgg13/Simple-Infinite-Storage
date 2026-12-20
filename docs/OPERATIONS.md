@@ -10,6 +10,12 @@ public storefront.
   `mc_gradle build`; `runData` regenerates resources; `engineBench` reproduces measurements.
 - The release jar bundles `sqlite-jdbc:3.55.0.0` through Jar-in-Jar. Windows real installed
   server startup is verified; Linux execution is still an open verification item (Q-19).
+- **Releasing a new mod version:** edit only `mod_version` in `gradle.properties`, then run
+  `build`. That value drives the release jar filename and manifest, plus the embedded
+  `META-INF/neoforge.mods.toml` version shown by NeoForge; `verifyModVersion` fails `check`/`build`
+  if any of those disagree. Do not edit the version in generated metadata. Minecraft/NeoForge/
+  SQLite dependency versions and database/settings/canonical-key format versions are separate
+  and must not be changed by a mod release bump. See ADR-034.
 
 ## Configuration
 

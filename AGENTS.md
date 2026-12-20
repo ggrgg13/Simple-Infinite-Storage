@@ -106,10 +106,17 @@ JEI transfer fallback still can.
 Build/test through `mc_gradle`/the committed wrapper — never a system Gradle. `build` also runs
 tests; `runData` regenerates `src/generated/resources`; `engineBench` runs the standalone
 benchmark (`-PbenchArgs='build/engineBench 10000:128'`). First build runs NeoForm and may look
-silent; it is not a hang. Final values:
+silent; it is not a hang. **Mod release version has one source:** edit only `mod_version` in
+`gradle.properties`; `project.version`, the release jar name, manifest `Implementation-Version`
+and the expanded NeoForge metadata all derive from it. `verifyModVersion` is part of `check`
+and `build` and refuses a jar whose filename, manifest or metadata disagrees with that value.
+Never hardcode the release version in Java or the source metadata. Compatibility/tool versions
+(Minecraft, NeoForge, SQLite, ModDevGradle, Gradle) and data format versions (schema, settings,
+canonical keys) are separate axes and must not follow a mod version bump. Final values:
 
 | Component | Planned |
 |---|---|
+| Mod release | `mod_version=0.1.0` in `gradle.properties`; all packaged release metadata follows it |
 | Minecraft / NeoForge | 1.21.1 / 21.1.249 |
 | ModDevGradle | `net.neoforged.moddev` 2.0.144 |
 | Gradle wrapper / Java | 9.2.1 / 21 (JDK 21.0.10 used for verification) |
