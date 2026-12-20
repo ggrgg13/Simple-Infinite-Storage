@@ -1284,3 +1284,68 @@ override of `mod_version` (without editing the source value) rebuilt the jar und
 filename and produced matching manifest and embedded metadata values; the final standard
 build restored 0.1.0 artifacts. The packaged filename, manifest and embedded metadata were
 also inspected directly.
+
+## ADR-035 · Separate direct exact I/O extraction from search with a configurable type limit
+
+**Status:** Accepted and implemented (maintainer request and follow-up, 2026-12).
+
+**Context.** Reviewing the pinned AE2 and Refined Storage 2 sources showed the useful split:
+their configured exporters target a concrete resource key (extended only by an explicit fuzzy
+path), imports walk only the adjacent bounded inventory, and simulated transfers reserve the
+destination before committing extraction. Create's reference checkout carries a
+no-AI-source-reading policy, so it was not used further. Our I/O block already had the
+simulate/commit/refund discipline and no third-party readable inventory, but its output loop
+still used one directory scan for every rule, including exact targets. We therefore separated
+the direct path before adding the requested large-record admission guard.
+
+**Direct exact extraction.** An output rule is direct when it is a migrated legacy exact stored
+type (`legacyKeyId`), or when its positive side is solely whitelist ghost rows with items and
+both component matching and durability matching enabled, with no text search. Each such ghost
+is the complete canonical identity of one stack (count excluded). The direct path encodes those
+stacks to canonical keys, deduplicates them, applies any blacklist ghost rows to each concrete
+candidate, and uses `StorageEngine.getAmount` / `extract` / `insert` with that exact key. It
+never advances the directory scan cursor or decodes unrelated stored types. Legacy exact types
+use `typeView` plus the key cache; a cold resident key requests the existing asynchronous
+prefetch and yields no candidate until warm, so ticks never block on disk. Direct exact rules
+run this way at every type count, not only above the limit.
+
+**Search guard.** `automation.maxSearchableTypes` is an integer config value with default
+**10000** and allowed range `-1..Integer.MAX_VALUE`; `-1` disables the guard. It counts distinct
+stored types (item plus complete components) in the record, never total item units. At exactly
+the configured value search is still allowed; when `typeCount > maxSearchableTypes`, every
+output face whose rule is not direct returns before target lookup, candidate examination or
+mutation. The face logs one message on entering the paused state and one when it resumes;
+repeated skipped ticks do not spam the log. The value is read on every attempt, so once the
+effective config is reloaded/restarted with a higher value or the record's types drop back to
+the allowed range, subsequent ticks resume without migration. A mixed positive rule containing
+any search term or inexact ghost row is paused as a whole; it is never silently reduced to a
+direct subset that would change its output meaning. Total amounts remain irrelevant to the
+check.
+
+**Unaffected work.** Passive input always accepts its concrete keys, regardless of type count
+or the limit. Player terminals/search, crafting and explicit JEI recipe transfers also keep
+their existing behaviour; the guard covers only automatic output by our I/O blocks. Search
+below the limit keeps the existing bounded budgets (at most 256 scanned directory candidates,
+16 target offers and 256 target slots per offer per tick). This config is an administrative
+safeguard for very large records, not a substitute for those budgets. Pure exact extraction
+uses a bounded direct candidate list (at most the 18 ghost slots, or one legacy key), so it
+does not become an unbounded loop above the threshold.
+
+**Why 10000.** Cost grows with distinct types, and the original baseline already treats 10k,
+100k and 1M as distinct scale points. A default ceiling of 10k keeps every ordinary record
+fully searchable while pausing expensive general-output searches on records that have grown
+far beyond typical play. It is a tunable policy default, not a claim that 10k is a measured
+latency boundary. Administrators who want search on larger records can raise it; those who do
+not need general output search can lower it or set `-1` to preserve prior unlimited behaviour.
+
+**Verification.** `build` passes **74 tests**, zero failures/errors/skips. New
+`OutputClassificationTest` cases prove empty rules select nothing, exact whitelist ghosts are
+eligible, blacklists remain candidate-level vetoes, ignoring durability or components makes a
+positive term search-based, text search requires scanning, and legacy exact types take the
+separate direct path. The embedded-server `GameFeaturesTest` sets the limit to 4 with exactly
+four stored types and observes a wildcard/item search deliver gold; it then adds two more types
+and proves a text-search iron rule leaves all 64 stored iron untouched while passive input
+still accepts 16 lapis through the real capability. Replacing that rule with one exact iron
+ghost stack immediately extracts all 64 iron on the direct path above the limit. The test run
+logged the search face pausing at six stored types and restored the original configured value
+afterward.

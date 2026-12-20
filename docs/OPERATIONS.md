@@ -25,11 +25,17 @@ The generated file is `config/simple_infinite_storage-common.toml`:
 |---|---|---|
 | `storage.copyingEnabled` | `true` | Enables creative pick-block copies and the survival fresh+bound → two bound recipe. Disabling refuses new copies/placements of an already-bound item while leaving existing copies and records untouched. Placement refuses without consuming the item. |
 | `storage.strictDurability` | `false` | When `true`, each operation waits for its durable SQLite commit before being acknowledged (measured ~3.45 ms/op here, zero acknowledged-loss window). When `false`, operations apply in memory and group commit flushes at tick end and before chunk data is written. |
-| `automation.maxInputSpeed` | `-1` | Config ceiling for per-port input items/tick; `-1` means no config ceiling. |
 | `automation.maxOutputSpeed` | `-1` | Config ceiling for per-port output items/tick; `-1` means no config ceiling. |
+| `automation.maxSearchableTypes` | `10000` | Maximum distinct stored types in one record for search-based I/O output. Above it those output faces pause; input and direct exact whitelist extraction continue. `-1` disables the limit. |
 
 Changing config never deletes, splits or migrates records. The copying switch is read at
 placement/copy time; existing copies continue to work after it is disabled.
+The search limit is read on each output attempt; after the effective config is reloaded or the
+server restarted with a changed value, subsequent attempts use it without migrating or
+re-saving the port. It counts distinct stored types (item plus components), not total item
+units, and `10000` itself is still allowed. Only automatic output that needs to search stored
+contents is paused above the limit. Passive input, the player terminal, crafting and explicit
+JEI transfers are not restricted by it.
 
 ## Database location, schema and backup
 
@@ -90,6 +96,14 @@ red notice and are not sent. Earlier single-face documentation below is historic
 - Output is active and selector-driven. The configured target face must point at an adjacent
   block exposing a standard item handler; only concrete stack insertion is attempted on it.
   Storage is decremented for accepted delivery and any unaccepted remainder is returned.
+- **Large-record safeguard (ADR-035).** A migrated exact stored-type output and a whitelist
+  ghost row with both component and durability matching enabled are direct exact extractions:
+  their canonical identities are looked up without enumerating stored types. Any text search
+  (`*`, `#tag`, `@modid`), inexact ghost matching or other rule requiring content search is
+  paused for that face when the record has more types than `automation.maxSearchableTypes`.
+  Blacklist ghosts may still veto direct candidates. A mixed rule containing any search or
+  inexact positive term is treated as search-based as a whole. Pausing and resuming are each
+  logged once per face, and the first cold exact key may need a tick or more to load.
 - Built-in selector kinds (JSON `"kind"`): `all`, `item` (`id`), `tag` (`id` item tag),
   `type` (`keyId` durable exact stored type), `amount` (`op` = gte/gt/lte/lt/eq, `value`),
   `list` (`include`/`exclude` arrays of `item`/`tag`/`type` patterns and optional

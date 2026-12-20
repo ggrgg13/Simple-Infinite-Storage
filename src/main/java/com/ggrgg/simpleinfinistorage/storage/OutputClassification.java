@@ -2,6 +2,7 @@ package com.ggrgg.simpleinfinistorage.storage;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import com.ggrgg.simpleinfinistorage.search.ItemSearchFacts;
 import com.ggrgg.simpleinfinistorage.search.SearchQuery;
@@ -173,6 +174,35 @@ public final class OutputClassification {
         boolean vetoed = (!row1.whitelist && row1.matches(candidate))
                 || (!row2.whitelist && row2.matches(candidate));
         return !vetoed;
+    }
+
+    /**
+     * Exact whitelist stacks that can be extracted by canonical key without scanning stored
+     * contents. The result is present only when the positive side consists solely of exact
+     * full-identity ghost stacks and the search expression is empty; an empty list means this
+     * rule selects nothing. An empty Optional means evaluating the rule requires a search.
+     * Blacklists are still evaluated by {@link #matches(ItemStack, long)} for each candidate.
+     */
+    public Optional<List<ItemStack>> directWhitelistStacks() {
+        if (legacyKeyId != null || !query().isEmpty()) {
+            return Optional.empty();
+        }
+        List<ItemStack> exact = new ArrayList<>();
+        for (GhostRow row : List.of(row1, row2)) {
+            if (!row.whitelist || !row.hasAny()) {
+                continue;
+            }
+            if (!row.matchComponents || !row.matchDurability) {
+                return Optional.empty();
+            }
+            for (int i = 0; i < GHOST_SLOTS; i++) {
+                ItemStack stack = row.getSlot(i);
+                if (!stack.isEmpty()) {
+                    exact.add(stack.copyWithCount(1));
+                }
+            }
+        }
+        return Optional.of(List.copyOf(exact));
     }
 
     static boolean matchesOne(ItemStack candidate, ItemStack ghost, boolean matchComponents,

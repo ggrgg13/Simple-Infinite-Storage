@@ -456,13 +456,18 @@ Output is an active operation of our I/O block:
      optional compatibility adapter whose exact supported conditions are verified against the
      pinned Create source; no Create code is copied, and absence of Create disables only that
      kind.
-2. **Candidates from the engine.** The selector is evaluated inside our engine/I/O over stored
-   entries, never by exposing entries to a third party. Cost depends on the selector kind:
-   exact single item is a direct lookup; tag/list use the item-id grouping to reach only
-   matching stored types; "all" uses a fair cursor; basic composites use the same indexes.
-   Any future arbitrary predicate may have to examine all N types, but must run incrementally
-   across ticks, never as one blocking scan. Details and indexes are in
-   [`STORAGE-ENGINE.md`](STORAGE-ENGINE.md).
+2. **Candidates from the engine.** The rule is evaluated inside our engine/I/O over stored
+   entries, never by exposing entries to a third party. The current output engine has two
+   paths. An exact full-identity whitelist ghost (both component and durability matching
+   enabled), or a migrated legacy exact stored type, is converted to a canonical key and
+   resolved by exact-key lookup without enumerating stored types. Every other positive rule
+   currently uses a fair directory cursor: at most 256 candidate examinations per output face
+   per tick, decoding and matching only that bounded slice. Inexact ghosts, text searches,
+   tags, wildcards and composites are therefore search-based; they do not yet use the
+   indexed shortcuts described in older planning notes. ADR-035 additionally pauses that search
+   path when a record exceeds the configured type limit, while direct exact extraction stays
+   available. Any future arbitrary predicate must likewise run incrementally, never as one
+   blocking scan.
 3. **Target acceptance is the only external question.** For a candidate, our I/O block asks the
    configured target inventory (a face or set of faces pointing at another block's item
    handler) whether it can take the stack, using normal simulated insertion where the target
@@ -485,6 +490,13 @@ blocked type cannot starve every later type forever, and an interruption or relo
 from another type, which changes only *when* something is output, never *whether* an item is
 lost or duplicated. A target that refuses everything is retried with backoff, not in a hot
 spin. Rate allowances and cursors are volatile, not correctness state.
+
+> **ADR-035 large-record safeguard (current build):** search-based output faces pause when one
+> record contains more distinct types than `automation.maxSearchableTypes` (default 10000;
+> `-1` disables; the exact limit is still allowed). Input, terminal/crafting and JEI requests are
+> unaffected. Exact full-identity whitelist ghosts and migrated legacy exact stored types use
+> the direct canonical/exact-key path and continue above the limit. A rule with any inexact or
+> search-based positive term is paused as a whole rather than silently extracting a subset.
 
 ### Why this removes the external-scan problem
 

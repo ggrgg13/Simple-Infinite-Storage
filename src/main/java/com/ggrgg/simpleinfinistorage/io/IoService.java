@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -61,6 +62,9 @@ public final class IoService implements StorageService.ServerTicker {
     private long currentTick;
 
     private record IoUiSession(long sessionId, String dimension, BlockPos pos) {
+    }
+
+    private record DirectCandidate(CanonicalKey key, ItemStack unit) {
     }
 
     public IoService(StorageService service) {
@@ -445,6 +449,27 @@ public final class IoService implements StorageService.ServerTicker {
             if (typeCount <= 0) {
                 return;
             }
+            boolean legacyExact = classification.legacyKeyId != null;
+            Optional<List<ItemStack>> exactWhitelist = legacyExact
+                    ? Optional.empty() : classification.directWhitelistStacks();
+            boolean direct = legacyExact || exactWhitelist.isPresent();
+            long searchLimit = ModConfig.MAX_SEARCHABLE_TYPES.get();
+            if (!direct && searchLimit >= 0L && typeCount > searchLimit) {
+                if (!state.searchBlockedLogged) {
+                    state.searchBlockedLogged = true;
+                    LOGGER.info("I/O port {} at {} face {} paused search-based output: record {} has {} stored types "
+                                    + "above automation.maxSearchableTypes={}; input and direct exact extraction remain available",
+                            portId, entity.getBlockPos(), direction.getName(), recordId, typeCount, searchLimit);
+                }
+                return;
+            }
+            if (state.searchBlockedLogged) {
+                state.searchBlockedLogged = false;
+                LOGGER.info("I/O port {} at {} face {} resumed search-based output for record {} at {} stored types",
+                        portId, entity.getBlockPos(), direction.getName(), recordId, typeCount);
+            }
+            List<DirectCandidate> directPlan = direct
+                    ? resolveDirectCandidates(engine, recordId, classification, exactWhitelist) : List.of();
             BlockPos targetPos = entity.getBlockPos().relative(direction);
             IItemHandler target = level.getCapability(Capabilities.ItemHandler.BLOCK, targetPos, direction.getOpposite());
             long deliveredThisTick = 0L;
@@ -452,43 +477,66 @@ public final class IoService implements StorageService.ServerTicker {
             int scanned = 0;
             boolean refused = false;
             while (offers < MAX_TARGET_OFFERS_PER_TICK && state.outputRemaining > 0L) {
-                StorageEngine.TypeView candidate = null;
-                byte[] candidateBytes = null;
+                CanonicalKey candidateKey = null;
                 ItemStack unit = null;
-                while (scanned < MAX_SCAN_PER_TICK) {
-                    if (state.scanIndex >= typeCount) {
-                        state.scanIndex = 0;
+                long candidateAmount = 0L;
+                if (direct) {
+                    int candidateCount = directPlan.size();
+                    for (int examined = 0; examined < candidateCount; examined++) {
+                        if (state.directIndex >= candidateCount) {
+                            state.directIndex = 0;
+                        }
+                        DirectCandidate candidate = directPlan.get(state.directIndex++);
+                        // getAmount is an exact-key lookup. It never enumerates stored types and
+                        // returns NOT_READY after scheduling a prefetch for a cold resident key.
+                        AmountResult available = engine.getAmount(recordId, candidate.key());
+                        if (!available.ok() || available.amount() <= 0L) {
+                            continue;
+                        }
+                        candidateKey = candidate.key();
+                        unit = candidate.unit();
+                        candidateAmount = available.amount();
+                        break;
                     }
-                    int index = state.scanIndex++;
-                    scanned++;
-                    StorageEngine.TypeView view = engine.typeAt(recordId, index);
-                    if (view == null) {
-                        continue;
+                    if (candidateKey == null) {
+                        break;
                     }
-                    byte[] bytes = engine.cachedKey(view.keyId());
-                    if (bytes == null) {
-                        engine.prefetchKey(view.keyId());
-                        continue;
+                } else {
+                    while (scanned < MAX_SCAN_PER_TICK) {
+                        if (state.scanIndex >= typeCount) {
+                            state.scanIndex = 0;
+                        }
+                        int index = state.scanIndex++;
+                        scanned++;
+                        StorageEngine.TypeView view = engine.typeAt(recordId, index);
+                        if (view == null) {
+                            continue;
+                        }
+                        byte[] bytes = engine.cachedKey(view.keyId());
+                        if (bytes == null) {
+                            engine.prefetchKey(view.keyId());
+                            continue;
+                        }
+                        Optional<ItemStack> decoded = ItemKeyCodec.decode(bytes, server.registryAccess());
+                        if (decoded.isEmpty()) {
+                            // Opaque unresolvable keys are preserved, never materialised or deleted.
+                            continue;
+                        }
+                        ItemStack decodedUnit = decoded.get();
+                        decodedUnit.setCount(1);
+                        if (!classification.matches(decodedUnit, view.keyId())) {
+                            continue;
+                        }
+                        candidateKey = new CanonicalKey(bytes, view.itemId());
+                        candidateAmount = view.amount();
+                        unit = decodedUnit;
+                        break;
                     }
-                    Optional<ItemStack> decoded = ItemKeyCodec.decode(bytes, server.registryAccess());
-                    if (decoded.isEmpty()) {
-                        // Opaque unresolvable keys are preserved, never materialised or deleted.
-                        continue;
+                    if (candidateKey == null) {
+                        break;
                     }
-                    ItemStack decodedUnit = decoded.get();
-                    decodedUnit.setCount(1);
-                    if (!classification.matches(decodedUnit, view.keyId())) {
-                        continue;
-                    }
-                    candidate = view;
-                    candidateBytes = bytes;
-                    unit = decodedUnit;
-                    break;
                 }
-                if (candidate == null) {
-                    break;
-                }
-                long availableUnits = Math.min(candidate.amount(), state.outputRemaining);
+                long availableUnits = Math.min(candidateAmount, state.outputRemaining);
                 int offerCount = (int) Math.min(unit.getMaxStackSize(), availableUnits);
                 if (offerCount <= 0) {
                     break;
@@ -504,8 +552,7 @@ public final class IoService implements StorageService.ServerTicker {
                     refused = true;
                     continue;
                 }
-                CanonicalKey key = new CanonicalKey(candidateBytes, candidate.itemId());
-                AmountResult extracted = engine.extract(recordId, key, simulated, false);
+                AmountResult extracted = engine.extract(recordId, candidateKey, simulated, false);
                 if (!extracted.ok() || extracted.amount() <= 0L) {
                     break;
                 }
@@ -514,7 +561,7 @@ public final class IoService implements StorageService.ServerTicker {
                 int remainderCount = remainder.isEmpty() ? 0 : remainder.getCount();
                 long delivered = toInsert - remainderCount;
                 if (remainderCount > 0) {
-                    AmountResult refund = engine.insert(recordId, key, remainderCount);
+                    AmountResult refund = engine.insert(recordId, candidateKey, remainderCount);
                     if (!refund.ok() || refund.accepted() != remainderCount) {
                         LOGGER.error("record {} could not refund {} undelivered units after target partial insert",
                                 recordId, remainderCount);
@@ -541,6 +588,51 @@ public final class IoService implements StorageService.ServerTicker {
             if (refused && deliveredThisTick == 0L) {
                 LOGGER.debug("I/O port {} face {} found no acceptable target slot this pass", portId, direction);
             }
+        }
+
+        private List<DirectCandidate> resolveDirectCandidates(StorageEngine engine, RecordId recordId,
+                                                               OutputClassification classification,
+                                                               Optional<List<ItemStack>> exactWhitelist) {
+            if (classification.legacyKeyId != null) {
+                long keyId = classification.legacyKeyId;
+                StorageEngine.TypeView view = engine.typeView(recordId, keyId);
+                if (view == null || view.amount() <= 0L) {
+                    return List.of();
+                }
+                byte[] bytes = engine.cachedKey(keyId);
+                if (bytes == null) {
+                    engine.prefetchKey(keyId);
+                    return List.of();
+                }
+                Optional<ItemStack> decoded = ItemKeyCodec.decode(bytes, server.registryAccess());
+                if (decoded.isEmpty()) {
+                    return List.of();
+                }
+                ItemStack unit = decoded.get();
+                unit.setCount(1);
+                return List.of(new DirectCandidate(new CanonicalKey(bytes, view.itemId()), unit));
+            }
+            if (exactWhitelist.isEmpty()) {
+                return List.of();
+            }
+            // Ghost stacks are canonical item identities with count excluded. Encoding them
+            // once per tick yields exact keys only; no directory cursor or key enumeration.
+            Map<CanonicalKey, ItemStack> unique = new LinkedHashMap<>();
+            for (ItemStack ghost : exactWhitelist.get()) {
+                ItemStack unit = ghost.copyWithCount(1);
+                CanonicalKey key = ItemKeyCodec.encode(unit, server.registryAccess());
+                if (classification.matches(unit, 0L)) {
+                    unique.putIfAbsent(key, unit);
+                }
+            }
+            if (unique.isEmpty()) {
+                return List.of();
+            }
+            List<DirectCandidate> result = new ArrayList<>(unique.size());
+            for (Map.Entry<CanonicalKey, ItemStack> entry : unique.entrySet()) {
+                result.add(new DirectCandidate(entry.getKey(), entry.getValue()));
+            }
+            return result;
         }
 
         private int simulatedInsertion(IItemHandler target, ItemStack offer) {
@@ -572,8 +664,10 @@ public final class IoService implements StorageService.ServerTicker {
 
     private static final class FaceRuntime {
         int scanIndex;
+        int directIndex;
         int backoffTicks;
         int failures;
+        boolean searchBlockedLogged;
         long allowanceTick = Long.MIN_VALUE;
         long outputRemaining;
     }

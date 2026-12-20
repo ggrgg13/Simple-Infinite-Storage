@@ -62,7 +62,7 @@ commit generated output, dev runs, database files or a broken build. Do not push
 
 The storage engine, main block terminal/crafting, administration commands and copying recipe,
 I/O port with built-in selectors, and Extender structure logic are implemented. The JUnit and
-embedded-server integration suite is green (72 tests). The terminal now uses a compact
+embedded-server integration suite is green (74 tests). The terminal now uses a compact
 caption-free vanilla container UI with a real 3x3 crafting grid, screen-height-adaptive
 scrollable viewport (1–12 rows), row scrolling and per-block preferences (ADR-027); ghost
 crafting is removed. Shaped recipes are
@@ -102,6 +102,12 @@ enchanted / damaged / container-filled variants are only used for the gap after 
 exhausted. Player inventory still has absolute priority. Crafting auto-refill (`refillCraftingStack`)
 never pulls special-component variants from storage; manual terminal withdrawals and the explicit
 JEI transfer fallback still can.
+ADR-035 separates exact I/O extraction from content search. An exact full-identity whitelist
+ghost or migrated legacy exact stored type uses canonical/exact-key lookup with no directory
+scan. Search-based output faces pause when a record has more than
+`automation.maxSearchableTypes` distinct stored types (default 10000; `-1` disables; exactly
+the limit is still allowed). Input, terminals, crafting and JEI remain available, and direct
+exact extraction continues above the limit. A pause or resume is logged once per output face.
 
 Build/test through `mc_gradle`/the committed wrapper — never a system Gradle. `build` also runs
 tests; `runData` regenerates `src/generated/resources`; `engineBench` runs the standalone

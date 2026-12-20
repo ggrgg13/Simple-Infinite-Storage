@@ -44,10 +44,9 @@ hash flooding is handled by hash choice/randomisation, not ignored.
 | Insert one offered stack into storage | Expected O(1) directory work plus persistence amortised over a group commit | Independent of N, A, S. Encoding/confirming the incoming key is proportional to that stack's own data. Rate check O(1) |
 | Insert a brand-new type | Expected O(1) directory append plus one queued key row | No re-sorting of existing types |
 | Bulk direct transfer inside the engine (terminal whole-amount, crafting large batch) | O(1) amount arithmetic per type | One old amount, one new amount, one small delta. No per-item loop or per-item persistence |
-| Exact single-item output lookup | Expected O(1) fingerprint lookup, full-key confirmation, key materialisation for the emitted stack | No scan |
-| "All items" output | Fair cursor over directory entries; work proportional to what is emitted/attempted | Does not copy or sort the whole list; over many ticks visits types fairly |
-| Tag / list output | Resolve to item ids, then item-id grouping returns only stored types of those items | Proportional to matching types, not all N |
-| Basic composite filter (first version) | Uses the same directory/item-id/amount indexes; candidates bounded by the indexed parts | No deep component scan in the first version |
+| Direct exact output (full-identity whitelist ghost or legacy exact stored type) | Expected O(1) fingerprint lookup and full-key confirmation per candidate key | No directory scan; cold resident keys prefetch then retry on a later tick |
+| "All items" and other search-based output rules | Fair cursor over directory entries; at most 256 candidate examinations per face per tick | Does not copy or sort the whole list; currently tag/text/composite/inexact ghost rules share this scan path |
+| Candidate accepted by target | One target simulation/insertion offer; at most 16 offers and 256 target slots per offer per output tick | Bounded by tick work budget; no per-unit target loop beyond materialised stacks |
 | Future arbitrary predicate (deferred) | May examine all N | O(N) only incrementally across ticks with fair cursor and cancellation, never one blocking scan |
 | Candidate refused by target | Target simulation/insertion attempt per candidate; bounded by tick work budget, with backoff when nothing accepts | No storage change on refusal; no hot spin |
 | GUI open / page turn | O(V) rows serialised plus bounded index lookup | Server never materialises full list or keys beyond the visible window |
@@ -67,12 +66,19 @@ hash flooding is handled by hash choice/randomisation, not ignored.
 The full behaviour is in [`ARCHITECTURE.md`](ARCHITECTURE.md) and ADR-022; the performance
 rules are:
 
-- **Selection cost depends on selector kind.** Single exact item: O(1). Tag/list: bounded by
-  matching stored types through the item-id grouping. All items: streaming with a fair cursor.
-  Basic AND/OR/NOT composites over item id, tag, exact type and amount thresholds use the same
-  indexes. Arbitrary deep component predicates are deferred beyond the first version; if
-  added they may be O(N) per pass and must be incremental, cancellable and budgeted per tick.
-  No selector is allowed to perform an unbounded pass in one server tick.
+- **Selection cost depends on the active output path.** A direct exact candidate (full-identity
+  whitelist ghost with component and durability matching both enabled, or migrated legacy exact
+  stored type) uses canonical-key lookup with no directory scan and is independent of N. Every
+  other current classification (wildcard/all, `#tag`, `*item`, `@mod`, amount/composite, or an
+  inexact ghost row) shares the fair cursor scan: at most 256 directory candidates decoded and
+  tested per face per tick. Those rules do not yet use the indexed shortcuts in the original
+  planning notes. No rule performs an unbounded pass in one server tick.
+- **Large-record admission guard.** `automation.maxSearchableTypes` (default 10000 distinct
+  types per record, `-1` disables) pauses the search path before any candidate examination or
+  target work when the count is strictly greater than the value. At the exact limit search is
+  still allowed. Direct exact output continues above the limit, so targeted exports remain
+  available without making general content search cheap. The check itself is O(1); each pause
+  and resume is logged once per face.
 - **Work is bounded even when speed is unlimited.** "Unlimited" removes the user-configured
   item-rate throttle. It does not remove two physical bounds: (a) a stack can only be delivered
   if the target accepts it, and (b) each tick has an internal work budget for candidate checks

@@ -839,6 +839,93 @@ class GameFeaturesTest {
         });
     }
 
+    @Test
+    void typeLimitPausesSearchOutputButKeepsInputAndExactExtraction(MinecraftServer server) throws Exception {
+        BlockPos mainPos = new BlockPos(220, 110, 220);
+        BlockPos ioPos = mainPos.east();
+        BlockPos chestPos = ioPos.east();
+        RecordId record = onServerChecked(server, () -> {
+            ServerLevel level = overworld(server);
+            level.getChunkAt(mainPos);
+            for (int dx = -1; dx <= 3; dx++) {
+                for (int dy = -1; dy <= 1; dy++) {
+                    level.setBlockAndUpdate(mainPos.offset(dx, dy, 0), Blocks.AIR.defaultBlockState());
+                }
+            }
+            RecordId id = placeMain(level, mainPos);
+            level.setBlockAndUpdate(ioPos, ModBlocks.IO_BLOCK.get().defaultBlockState());
+            level.setBlockAndUpdate(chestPos, Blocks.CHEST.defaultBlockState());
+            return id;
+        });
+        IoBlockEntity io = onServerChecked(server, () -> (IoBlockEntity) overworld(server).getBlockEntity(ioPos));
+        await(server, "type-limit runtime ready", () -> io.runtime() != null && io.runtime().settingsLoaded);
+        int previousLimit = ModConfig.MAX_SEARCHABLE_TYPES.get();
+        ModConfig.MAX_SEARCHABLE_TYPES.set(4);
+        try {
+            CanonicalKey iron = onServerChecked(server, () -> key(new ItemStack(Items.IRON_INGOT), server));
+            CanonicalKey lapis = onServerChecked(server, () -> key(new ItemStack(Items.LAPIS_LAZULI), server));
+            runOnServer(server, () -> {
+                StorageEngine engine = StorageService.current().engine();
+                assertTrue(engine.insert(record, iron, 64L).ok());
+                // Huge amount is still one type; finite output speed cannot drain it during await.
+                assertTrue(engine.insert(record, key(new ItemStack(Items.GOLD_INGOT), server), 10_000L).ok());
+                assertTrue(engine.insert(record, key(new ItemStack(Items.DIAMOND), server), 8L).ok());
+                assertTrue(engine.insert(record, key(new ItemStack(Items.EMERALD), server), 8L).ok());
+                assertEquals(4, engine.typeCount(record));
+                IoPortSettings settings = new IoPortSettings();
+                settings.outputSpeed = 16L;
+                settings.face("east").outputEnabled = true;
+                settings.face("east").filter.setSearch("*minecraft:gold_ingot");
+                io.runtime().applySettings(settings);
+            });
+            await(server, "search output allowed at configured type boundary", () ->
+                    chestCount((ChestBlockEntity) overworld(server).getBlockEntity(chestPos),
+                            Items.GOLD_INGOT) > 0L);
+            runOnServer(server, () -> {
+                ServerLevel level = overworld(server);
+                StorageEngine engine = StorageService.current().engine();
+                assertTrue(engine.insert(record, key(new ItemStack(Items.COAL), server), 8L).ok());
+                assertEquals(5, engine.typeCount(record));
+                // Passive input inserts one concrete key and never searches existing contents.
+                IItemHandler up = level.getCapability(Capabilities.ItemHandler.BLOCK, ioPos, Direction.UP);
+                ItemStack remainder = up.insertItem(0, new ItemStack(Items.LAPIS_LAZULI, 16), false);
+                assertTrue(remainder.isEmpty());
+                assertEquals(16L, engine.getAmount(record, lapis).amount());
+                assertEquals(6, engine.typeCount(record));
+                IoPortSettings blockedSearch = new IoPortSettings();
+                blockedSearch.outputSpeed = -1L;
+                blockedSearch.face("east").outputEnabled = true;
+                blockedSearch.face("east").filter.setSearch("*minecraft:iron_ingot");
+                io.runtime().applySettings(blockedSearch);
+            });
+            // Six stored types are above the configured maximum of four. The search-based
+            // filter must leave iron untouched even though it is present and the target is empty.
+            Thread.sleep(500L);
+            runOnServer(server, () -> {
+                StorageEngine engine = StorageService.current().engine();
+                ChestBlockEntity chest = (ChestBlockEntity) overworld(server).getBlockEntity(chestPos);
+                assertEquals(0L, chestCount(chest, Items.IRON_INGOT));
+                assertEquals(64L, engine.getAmount(record, iron).amount());
+
+                // An exact whitelist ghost with full component and durability matching maps to
+                // one canonical key. It uses the direct path and must work above the limit.
+                IoPortSettings direct = new IoPortSettings();
+                direct.outputSpeed = -1L;
+                direct.face("east").outputEnabled = true;
+                direct.face("east").filter.row1.setSlot(0, new ItemStack(Items.IRON_INGOT));
+                io.runtime().applySettings(direct);
+            });
+            await(server, "exact whitelist extracts above configured type limit", () -> {
+                StorageEngine engine = StorageService.current().engine();
+                ChestBlockEntity chest = (ChestBlockEntity) overworld(server).getBlockEntity(chestPos);
+                return chestCount(chest, Items.IRON_INGOT) == 64L
+                        && engine.getAmount(record, iron).amount() == 0L;
+            });
+        } finally {
+            ModConfig.MAX_SEARCHABLE_TYPES.set(previousLimit);
+        }
+    }
+
     private static long chestIron(ChestBlockEntity chest) {
         long count = 0;
         for (int i = 0; i < chest.getContainerSize(); i++) {

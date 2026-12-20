@@ -1,5 +1,6 @@
 package com.ggrgg.simpleinfinistorage.storage;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -88,5 +89,40 @@ class OutputClassificationTest {
         assertTrue(restored.matches(Items.DIAMOND_PICKAXE.getDefaultInstance(), 1L) == false);
         // The migrated text expression still positively selects ingots; row2 is only a veto.
         assertTrue(restored.matches(IRON, 2L));
+    }
+
+    @Test
+    void onlyExactWhitelistRowsAreEligibleForDirectExtraction() {
+        OutputClassification rule = new OutputClassification();
+        assertTrue(rule.directWhitelistStacks().isPresent(), "empty positive selection is a direct no-op");
+        assertTrue(rule.directWhitelistStacks().orElseThrow().isEmpty());
+
+        rule.row1.setSlot(0, IRON);
+        rule.row1.setSlot(4, GOLD);
+        assertTrue(rule.directWhitelistStacks().isPresent());
+        assertEquals(2, rule.directWhitelistStacks().orElseThrow().size());
+        assertTrue(ItemStack.isSameItemSameComponents(IRON, rule.directWhitelistStacks().orElseThrow().get(0)));
+
+        // A blacklist does not prevent direct extraction: it is checked against each candidate.
+        rule.row2.whitelist = false;
+        rule.row2.matchComponents = false;
+        rule.row2.matchDurability = false;
+        rule.row2.setSlot(0, GOLD);
+        assertTrue(rule.directWhitelistStacks().isPresent());
+        assertFalse(rule.matches(GOLD, 2L));
+
+        // Any positive term that can match unknown variants requires searching stored contents.
+        rule.row1.matchDurability = false;
+        assertTrue(rule.directWhitelistStacks().isEmpty(), "ignoring durability is a range match");
+        rule.row1.matchDurability = true;
+        rule.row1.matchComponents = false;
+        assertTrue(rule.directWhitelistStacks().isEmpty(), "ignoring components is a fuzzy item match");
+        rule.row1.matchComponents = true;
+        rule.setSearch("*");
+        assertTrue(rule.directWhitelistStacks().isEmpty(), "text search always requires scanning");
+        rule.setSearch("");
+        assertTrue(rule.directWhitelistStacks().isPresent());
+        rule.legacyKeyId = 7L;
+        assertTrue(rule.directWhitelistStacks().isEmpty(), "legacy exact type has its own direct path");
     }
 }
