@@ -346,7 +346,7 @@ a crash never loses a committed reference. No arbitrary cap on how many blocks m
 crafting is correct and atomic. Depends on Phase 3. No automation capability is added here.
 
 ### GUI-01 · Menu, paged queries and server-authoritative intents — **M**
-- [ ] **Status** — todo (2026-12: real `AbstractContainerMenu` + `PageAck` routing and AE-style storage clicks implemented, ADR-026; live client verified take/deposit/craft/persistence. Still unverified as a complete acceptance gate: oversized/stale/race corpus, full/remote inventory boundaries and the complete manual checklist. Do not tick until those pass.)
+- [ ] **Status** — todo (2026-12: real `AbstractContainerMenu` + `PageAck` routing and AE-style storage clicks implemented, ADR-026; now windowed by first row for the scrollbar viewport under ADR-027, capped at 63 rendered rows. Automated/layout checks and earlier live take/deposit checks pass; complete stale/oversize/remote/manual acceptance and third-party slot-mod runtime remain open.)
 
 Implement the server menu and network protocol for the main block (and later Extenders): request
 a page by sort/search/cursor, receive only that page with exact 64-bit amounts and a view
@@ -361,7 +361,7 @@ requests, move-to/from-player including full inventories, no client mutation wit
 validation, and opening/using from far away and another dimension.
 
 ### GUI-02 · Client screen and item interactions — **M**
-- [ ] **Status** — todo (2026-12: original vanilla-palette container UI, focus/hint search, sort rail, page buttons+wheel, compact on-icon amounts, no blur; live Prism client pass plus geometry/format tests green. Still open: full manual checklist, third-party interaction mod runtime, final art review/discussion Q-21.)
+- [ ] **Status** — todo (2026-12: compact caption-free vanilla-grey terminal implemented under ADR-027: left-aligned focused search, 63-row fixed viewport, draggable/wheel scrollbar, compact real crafting area, unchanged player inventory, on-icon amounts, no blur; approved wooden block/I/O art and I/O settings restyle implemented. New UI observed rendering in live client; full interaction hand-testing handed to maintainer and remains open.)
 
 Build the terminal screen following the interaction and search patterns players know from AE2
 and Refined Storage — searchable, sortable, paged list with icons and exact amounts, familiar
@@ -374,7 +374,7 @@ cold storage shows loading without a tick stall; no full list is ever received; 
 confirms no copied assets or distinctive layout.
 
 ### CRA-01 · Ghost 3×3 grid, recipe resolution and preview — **M**
-- [ ] **Status** — todo
+- [ ] **Status** — won't do as written (superseded by maintainer direction and ADR-027: ghost crafting removed in favour of a real vanilla 3×3 grid with live recipe result). See replacing real-grid work in ADR-027 and `TerminalCraftingTest`.
 
 Per ADR-012: present a ghost crafting grid in the terminal, resolve vanilla/mod/datapack crafting
 recipes through the server recipe manager, show result and craftable count from stored amounts
@@ -385,7 +385,7 @@ lookup indexed/cached so modpack-sized tables do not lag the UI; measure it.
 remainders, insufficient ingredients, unknown/modded recipes; preview never mutates storage.
 
 ### CRA-02 · Atomic crafting execution and bounded batch crafting — **M**
-- [ ] **Status** — todo
+- [ ] **Status** — won't do as written (superseded by ADR-027: crafting uses real vanilla slot/result consumption, remainders and repeated shift-craft, not engine ghost batches; `C`/close return grid items safely). Open checklist items are tracked under GUI-01/GUI-02.
 
 Consume ingredients and produce result plus container remainders as one engine operation with
 exact simulation. Shift-craft in bounded, cancellable batches with progress; concurrent

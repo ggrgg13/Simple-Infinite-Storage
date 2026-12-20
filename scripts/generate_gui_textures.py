@@ -73,50 +73,50 @@ def generate_io():
 
 
 def main():
-    image = Image.new("RGBA", (W, H), TRANSPARENT)
-    draw = ImageDraw.Draw(image)
-
-    # Rounded vanilla container body with a black outline, white top/left bevel and
-    # grey bottom/right shadow. The area left of BODY_X stays transparent for the rail.
-    draw.rounded_rectangle((BODY_X, 0, W - 1, H - 1), radius=2, fill=BG, outline=BLACK, width=1)
-    # Top and left highlight bands.
-    draw.rectangle((BODY_X + 2, 1, W - 4, 3), fill=WHITE)
-    draw.rectangle((BODY_X + 1, 3, BODY_X + 3, H - 4), fill=WHITE)
-    # Bottom and right shadow bands.
-    draw.rectangle((BODY_X + 3, H - 3, W - 3, H - 2), fill=SHADOW)
-    draw.rectangle((W - 3, 4, W - 2, H - 3), fill=SHADOW)
-
-    # Compact composition: no captions and no separate crafting bay. The storage grid uses
-    # seven visible rows (63 slots); scrollbar and text are drawn at runtime.
-    for row in range(STORAGE_ROWS):
-        for col in range(9):
-            slot(draw, 39 + col * CELL, 23 + row * CELL)
-
-    # Real vanilla crafting 3x3 grid and result cell, aligned with the storage grid's left edge.
-    for row in range(3):
-        for col in range(3):
-            slot(draw, 39 + col * CELL, 151 + row * CELL)
-    slot(draw, 120, 169)
-
-    # Simple right-pointing craft arrow, drawn as original pixels in the slot-interior grey.
-    cx, cy = 98, 177
-    for dx in range(12):
-        for dy in (-1, 0, 1):
-            draw.point((cx + dx, cy + dy), fill=FILL)
-    for dy in range(-5, 6):
-        for dx in range(11, 17 - abs(dy)):
-            draw.point((cx + dx, cy + dy), fill=FILL)
-
-    # Player inventory keeps the unchanged nine-column structure: three main rows and hotbar.
-    for row in range(3):
-        for col in range(9):
-            slot(draw, 39 + col * CELL, 209 + row * CELL)
-    for col in range(9):
-        slot(draw, 39 + col * CELL, 267)
-
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    image.save(OUT)
-    print(f"wrote {OUT} ({W}x{H})")
+    # One original texture per allowed dynamic row count (1..12). Layout arithmetic mirrors
+    # TerminalLayout: height = 162 + 18*rows, with six pixels of bottom bevel/padding.
+    for rows in range(1, 13):
+        width = 214
+        height = 162 + rows * CELL
+        image = Image.new("RGBA", (width, height), TRANSPARENT)
+        draw = ImageDraw.Draw(image)
+        draw.rounded_rectangle((BODY_X, 0, width - 1, height - 1), radius=2, fill=BG, outline=BLACK, width=1)
+        draw.rectangle((BODY_X + 2, 1, width - 4, 3), fill=WHITE)
+        draw.rectangle((BODY_X + 1, 3, BODY_X + 3, height - 4), fill=WHITE)
+        draw.rectangle((BODY_X + 3, height - 3, width - 3, height - 2), fill=SHADOW)
+        draw.rectangle((width - 3, 4, width - 2, height - 3), fill=SHADOW)
+        for row in range(rows):
+            for col in range(9):
+                slot(draw, 39 + col * CELL, 23 + row * CELL)
+        craft_y = 25 + rows * CELL
+        for row in range(3):
+            for col in range(3):
+                slot(draw, 39 + col * CELL, craft_y + row * CELL)
+        result_y = 43 + rows * CELL
+        slot(draw, 120, result_y)
+        cx, cy = 98, result_y + 8
+        for dx in range(12):
+            for dy in (-1, 0, 1):
+                draw.point((cx + dx, cy + dy), fill=FILL)
+        for dy in range(-5, 6):
+            for dx in range(11, 17 - abs(dy)):
+                draw.point((cx + dx, cy + dy), fill=FILL)
+        main_y = 83 + rows * CELL
+        for row in range(3):
+            for col in range(9):
+                slot(draw, 39 + col * CELL, main_y + row * CELL)
+        for col in range(9):
+            slot(draw, 39 + col * CELL, 141 + rows * CELL)
+        target = OUT.parent / f"terminal_r{rows}.png"
+        image.save(target)
+        print(f"wrote {target.name} ({width}x{height})")
+    # Backward-compatible default alias (seven rows).
+    (OUT.parent / "terminal_r7.png").replace(OUT)
+    # Regenerate r7 explicitly after moving it to terminal.png.
+    rows = 7
+    image = Image.open(OUT)
+    image.save(OUT.parent / "terminal_r7.png")
     generate_io()
 
 

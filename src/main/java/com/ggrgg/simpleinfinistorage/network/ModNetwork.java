@@ -35,6 +35,20 @@ public final class ModNetwork {
                         service.terminal().handlePageAck(player, payload);
                     }
                 }, context.player())));
+        registrar.playToServer(TerminalPayloads.Viewport.TYPE, TerminalPayloads.Viewport.CODEC,
+                (payload, context) -> context.enqueueWork(() -> withService(player -> {
+                    StorageService service = StorageService.current();
+                    if (service != null && service.available()) {
+                        service.terminal().handleViewport(player, payload);
+                    }
+                }, context.player())));
+        registrar.playToServer(TerminalPayloads.Preferences.TYPE, TerminalPayloads.Preferences.CODEC,
+                (payload, context) -> context.enqueueWork(() -> withService(player -> {
+                    StorageService service = StorageService.current();
+                    if (service != null && service.available()) {
+                        service.terminal().handlePreferences(player, payload);
+                    }
+                }, context.player())));
         registrar.playToServer(IoPayloads.Save.TYPE, IoPayloads.Save.CODEC,
                 (payload, context) -> context.enqueueWork(() -> withService(player -> {
                     StorageService service = StorageService.current();

@@ -1,67 +1,46 @@
 package com.ggrgg.simpleinfinistorage.runtime.terminal;
 
 /**
- * Client-free geometry of the compact terminal window. Coordinates of slots are item origins
- * relative to the window's top-left corner, matching vanilla {@code Slot.x}/{@code Slot.y};
- * backgrounds sit one pixel above and to the left. Keeping arithmetic here lets unit tests
- * cover slot boundaries and scrollbar geometry without launching a renderer.
- *
- * <p>The compact composition has a narrow control rail on the left and a light container body:
- * search at the top-left, a seven-row scrollable storage grid, a real 3x3 vanilla crafting grid
- * with its result on the same rows, then the unchanged nine-column player inventory and hotbar.
- * There are no static section captions. The visible storage window is fixed at 63 rows so a
- * render pass never draws more than that regardless of how many types the record holds.</p>
+ * Client-free geometry of the compact terminal. The visible storage row count is chosen from
+ * the actual logical screen height so the entire window, including its bottom bevel/padding,
+ * always stays on screen at any GUI scale. Slots are vanilla 18px frames; the crafting grid is
+ * a real 3x3 menu group aligned with the storage grid's left edge, and the player inventory
+ * keeps its nine-column main rows and hotbar.
  */
 public final class TerminalLayout {
     public static final int WIDTH = 214;
-    public static final int HEIGHT = 286;
+    public static final int MIN_ROWS = 1;
+    public static final int DEFAULT_ROWS = 7;
+    public static final int MAX_ROWS = 12;
+    /** Height for the default seven-row layout. */
+    public static final int HEIGHT = heightForRows(DEFAULT_ROWS);
 
-    /** Left edge of the light container body; the area to its left is the control rail. */
     public static final int BODY_X = 24;
     public static final int BODY_WIDTH = 190;
-
     public static final int STORAGE_COLS = 9;
-    public static final int STORAGE_ROWS = 7;
-    public static final int STORAGE_SLOTS = STORAGE_COLS * STORAGE_ROWS;
-    /** Vanilla slot pitch: an 18x18 frame containing a 16x16 item area. */
     public static final int CELL = 18;
-
-    /** Item origins. */
     public static final int STORAGE_ORIGIN_X = 39;
     public static final int STORAGE_ORIGIN_Y = 23;
-
     public static final int CRAFT_ORIGIN_X = 39;
-    public static final int CRAFT_ORIGIN_Y = 151;
     public static final int RESULT_ORIGIN_X = 120;
-    public static final int RESULT_ORIGIN_Y = 169;
-
     public static final int PLAYER_ORIGIN_X = 39;
-    public static final int PLAYER_MAIN_ORIGIN_Y = 209;
-    public static final int PLAYER_HOTBAR_ORIGIN_Y = 267;
-
     public static final int SEARCH_X = 38;
     public static final int SEARCH_Y = 4;
     public static final int SEARCH_WIDTH = 132;
     public static final int SEARCH_HEIGHT = 16;
-
-    /**
-     * Rail buttons are vanilla widgets. Four compact symbol buttons sit beside the upper rows:
-     * sort by name, amount and item ID, then clear the real crafting grid back to storage.
-     */
     public static final int RAIL_BUTTON_X = 1;
     public static final int RAIL_BUTTON_WIDTH = 20;
     public static final int RAIL_BUTTON_HEIGHT = 20;
     public static final int RAIL_FIRST_BUTTON_Y = 22;
     public static final int RAIL_BUTTON_STEP = 22;
-
-    /** Vertical scrollbar beside the storage grid. */
     public static final int SCROLLBAR_X = 205;
     public static final int SCROLLBAR_Y = 22;
     public static final int SCROLLBAR_WIDTH = 6;
-    public static final int SCROLLBAR_HEIGHT = 126;
     public static final int SCROLLBAR_MIN_THUMB = 12;
-    /** Transient notices are drawn as an overlay over the storage grid, not as static labels. */
     public static final int NOTICE_MAX_WIDTH = 146;
+
+    /** Header/search (22px), craft gap/3 rows/gap (58px), player inventory/hotbar (76px), bottom padding (6px). */
+    private static final int NON_STORAGE_HEIGHT = 162;
 
     public enum Kind {
         STORAGE,
@@ -76,12 +55,49 @@ public final class TerminalLayout {
         }
     }
 
+    private final int rows;
     private final int left;
     private final int top;
+    private final int height;
+    private final int scrollbarHeight;
 
     public TerminalLayout(int screenWidth, int screenHeight) {
+        this(screenWidth, screenHeight, DEFAULT_ROWS);
+    }
+
+    public TerminalLayout(int screenWidth, int screenHeight, int requestedRows) {
+        this.rows = Math.max(MIN_ROWS, Math.min(MAX_ROWS, requestedRows));
+        this.height = heightForRows(this.rows);
+        this.scrollbarHeight = this.rows * CELL;
         this.left = Math.max(0, (screenWidth - WIDTH) / 2);
-        this.top = Math.max(0, (screenHeight - HEIGHT) / 2);
+        this.top = Math.max(0, (screenHeight - this.height) / 2);
+    }
+
+    public static int heightForRows(int rows) {
+        int clamped = Math.max(MIN_ROWS, Math.min(MAX_ROWS, rows));
+        return NON_STORAGE_HEIGHT + clamped * CELL;
+    }
+
+    /** Largest row count whose complete window fits with a small safety margin. */
+    public static int rowsForScreenHeight(int screenHeight) {
+        int available = screenHeight - NON_STORAGE_HEIGHT - 4;
+        return Math.max(MIN_ROWS, Math.min(MAX_ROWS, Math.floorDiv(available, CELL)));
+    }
+
+    public int rows() {
+        return rows;
+    }
+
+    public int storageSlots() {
+        return rows * STORAGE_COLS;
+    }
+
+    public int height() {
+        return height;
+    }
+
+    public int scrollbarHeight() {
+        return scrollbarHeight;
     }
 
     public int left() {
@@ -105,7 +121,7 @@ public final class TerminalLayout {
     }
 
     public int craftY(int index) {
-        return top + CRAFT_ORIGIN_Y + Math.floorDiv(index, 3) * CELL;
+        return top + 25 + rows * CELL + Math.floorDiv(index, 3) * CELL;
     }
 
     public int resultX() {
@@ -113,19 +129,18 @@ public final class TerminalLayout {
     }
 
     public int resultY() {
-        return top + RESULT_ORIGIN_Y;
+        return top + 43 + rows * CELL;
     }
 
     public int playerX(int inventoryIndex) {
         return left + PLAYER_ORIGIN_X + Math.floorMod(inventoryIndex, 9) * CELL;
     }
 
-    /** Inventory indices 0..8 are the hotbar; 9..35 are the three main inventory rows. */
     public int playerY(int inventoryIndex) {
         if (inventoryIndex < 9) {
-            return top + PLAYER_HOTBAR_ORIGIN_Y;
+            return top + 141 + rows * CELL;
         }
-        return top + PLAYER_MAIN_ORIGIN_Y + ((inventoryIndex - 9) / 9) * CELL;
+        return top + 83 + rows * CELL + ((inventoryIndex - 9) / 9) * CELL;
     }
 
     public int searchX() {
@@ -144,9 +159,8 @@ public final class TerminalLayout {
         return top + SCROLLBAR_Y;
     }
 
-    /** Returns the slot under the cursor using the full 18x18 frame, or null on unused space. */
     public Hit hit(double mouseX, double mouseY) {
-        for (int i = 0; i < STORAGE_SLOTS; i++) {
+        for (int i = 0; i < storageSlots(); i++) {
             Hit hit = hitCell(Kind.STORAGE, i, storageX(i), storageY(i), CELL, mouseX, mouseY);
             if (hit != null) {
                 return hit;
@@ -180,30 +194,30 @@ public final class TerminalLayout {
         return null;
     }
 
-    // ------------------------------------------------------------------
-    // Scrollbar arithmetic (all rows are counted from zero)
-    // ------------------------------------------------------------------
-
-    /** Largest first visible row that still fills the viewport, or zero when everything fits. */
-    public static int maxFirstRow(int totalRows) {
-        return Math.max(0, totalRows - STORAGE_SLOTS);
+    // Scroll offsets are measured in visual grid rows, never individual items.
+    public static int totalVisualRows(int totalItems) {
+        return Math.max(0, (totalItems + STORAGE_COLS - 1) / STORAGE_COLS);
     }
 
-    /** Thumb height is proportional to the visible fraction, with a usable minimum. */
-    public static int scrollThumbHeight(int totalRows) {
+    public static int maxFirstRow(int totalItems, int visibleRows) {
+        return Math.max(0, totalVisualRows(totalItems) - Math.max(1, visibleRows));
+    }
+
+    public static int scrollThumbHeight(int totalItems, int visibleRows, int trackHeight) {
+        int totalRows = totalVisualRows(totalItems);
         if (totalRows <= 0) {
-            return SCROLLBAR_HEIGHT;
+            return trackHeight;
         }
-        int visible = Math.min(totalRows, STORAGE_SLOTS);
-        int proportional = (int) Math.round(SCROLLBAR_HEIGHT * (double) visible / totalRows);
-        return Math.max(SCROLLBAR_MIN_THUMB, Math.min(SCROLLBAR_HEIGHT, proportional));
+        int visible = Math.min(totalRows, visibleRows);
+        int proportional = (int) Math.round(trackHeight * (double) visible / totalRows);
+        return Math.max(SCROLLBAR_MIN_THUMB, Math.min(trackHeight, proportional));
     }
 
-    /** Thumb top in window-relative coordinates for a first-row offset. */
-    public static int scrollThumbY(int totalRows, int firstRow) {
-        int height = scrollThumbHeight(totalRows);
-        int range = SCROLLBAR_HEIGHT - height;
-        int maxFirst = maxFirstRow(totalRows);
+    public static int scrollThumbY(int totalItems, int visibleRows, int firstRow, int trackHeight) {
+        int height = scrollThumbHeight(totalItems, visibleRows, trackHeight);
+        int range = trackHeight - height;
+        int totalRows = totalVisualRows(totalItems);
+        int maxFirst = Math.max(0, totalRows - Math.max(1, visibleRows));
         if (range <= 0 || maxFirst <= 0) {
             return SCROLLBAR_Y;
         }
@@ -211,11 +225,11 @@ public final class TerminalLayout {
         return SCROLLBAR_Y + (int) Math.round(range * (double) clamped / maxFirst);
     }
 
-    /** Inverse of {@link #scrollThumbY}: which first row a dragged thumb top represents. */
-    public static int firstRowForThumbY(int totalRows, double thumbTop) {
-        int height = scrollThumbHeight(totalRows);
-        int range = SCROLLBAR_HEIGHT - height;
-        int maxFirst = maxFirstRow(totalRows);
+    public static int firstRowForThumbY(int totalItems, int visibleRows, int trackHeight, double thumbTop) {
+        int height = scrollThumbHeight(totalItems, visibleRows, trackHeight);
+        int range = trackHeight - height;
+        int totalRows = totalVisualRows(totalItems);
+        int maxFirst = Math.max(0, totalRows - Math.max(1, visibleRows));
         if (range <= 0 || maxFirst <= 0) {
             return 0;
         }
@@ -223,9 +237,8 @@ public final class TerminalLayout {
         return (int) Math.round(maxFirst * ((clamped - SCROLLBAR_Y) / range));
     }
 
-    /** Target first row for one wheel notch; positive delta scrolls toward the end. */
-    public static int scrolledFirstRow(int totalRows, int currentFirstRow, int deltaRows) {
-        int maxFirst = maxFirstRow(totalRows);
+    public static int scrolledFirstRow(int totalItems, int visibleRows, int currentFirstRow, int deltaRows) {
+        int maxFirst = maxFirstRow(totalItems, visibleRows);
         return Math.max(0, Math.min(maxFirst, currentFirstRow + deltaRows));
     }
 }

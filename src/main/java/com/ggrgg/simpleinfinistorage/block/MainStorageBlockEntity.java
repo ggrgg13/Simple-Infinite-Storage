@@ -16,7 +16,10 @@ import net.minecraft.world.level.block.state.BlockState;
  */
 public final class MainStorageBlockEntity extends BlockEntity {
     private static final String TAG_RECORD_ID = "RecordId";
+    private static final String TAG_TERMINAL_PREFS = "TerminalPrefs";
+    public static final int DEFAULT_TERMINAL_PREFS = 1 << 2;
     private RecordId recordId;
+    private int terminalPrefs = DEFAULT_TERMINAL_PREFS;
     private boolean dropHandled;
 
     public MainStorageBlockEntity(BlockPos pos, BlockState state) {
@@ -36,6 +39,17 @@ public final class MainStorageBlockEntity extends BlockEntity {
         return dropHandled;
     }
 
+    public int terminalPrefs() {
+        return terminalPrefs;
+    }
+
+    public void setTerminalPrefs(int prefs) {
+        if (terminalPrefs != prefs) {
+            terminalPrefs = prefs;
+            setChanged();
+        }
+    }
+
     public void markDropHandled() {
         this.dropHandled = true;
     }
@@ -46,6 +60,7 @@ public final class MainStorageBlockEntity extends BlockEntity {
         if (recordId != null) {
             tag.putByteArray(TAG_RECORD_ID, recordId.toBytes());
         }
+        tag.putInt(TAG_TERMINAL_PREFS, terminalPrefs);
     }
 
     @Override
@@ -56,6 +71,9 @@ public final class MainStorageBlockEntity extends BlockEntity {
             if (raw.length == 16) {
                 recordId = RecordId.fromBytes(raw);
             }
+        }
+        if (tag.contains(TAG_TERMINAL_PREFS)) {
+            terminalPrefs = tag.getInt(TAG_TERMINAL_PREFS);
         }
     }
 

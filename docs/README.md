@@ -11,15 +11,16 @@ limits, measurements, plans and the history of decisions.
 ## Status
 
 **Implemented, under verification and hardening (2026-12).** The NeoForge 1.21.1 project,
-storage engine, main block terminal and ghost crafting protocol, commands/copying, I/O port
+storage engine, compact terminal with a real vanilla crafting grid, commands/copying, I/O port
 with built-in selectors, and Extender structure logic exist under `src/`. Unit and
-embedded-server integration tests pass (52 tests); the release jar bundles SQLite, started a
-real installed NeoForge server on Windows, and the rebuilt terminal was exercised in the
-graphical Prism client (ADR-026). Shaped recipes are tag-driven (ADR-025). Twenty-one of 42
+embedded-server integration tests pass (56 tests); the release jar bundles SQLite, started a
+real installed NeoForge server on Windows, the earlier terminal pass was exercised in the
+graphical Prism client, and the new compact real-crafting UI was observed rendering there
+(ADR-026/027). Shaped recipes are tag-driven (ADR-025). Twenty-one of 42
 roadmap items are checked; unchecked items are not claimed delivered. Open items in
 [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md) include Q-18 (measured directory memory above the
 planning target), Q-19 (Linux/WSL real-jar run and real pipe mod), Q-20 (third-party
-slot-interaction mod runtime) and Q-21 (block/terminal art direction). Start reading progress and acceptance evidence in
+slot-interaction mod runtime); Q-21 art direction is resolved and implemented. Start reading progress and acceptance evidence in
 [`ROADMAP.md`](ROADMAP.md), then measured results in [`PERFORMANCE.md`](PERFORMANCE.md).
 
 ## Contents

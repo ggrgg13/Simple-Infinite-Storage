@@ -52,7 +52,6 @@ import org.slf4j.LoggerFactory;
  */
 public final class TerminalService implements StorageService.ServerTicker {
     private static final Logger LOGGER = LoggerFactory.getLogger("SimpleInfiniteStorage/Terminal");
-    public static final int WINDOW_ROWS = TerminalLayout.STORAGE_SLOTS;
     private static final int KEY_CHUNK = 128;
 
     private record NameRow(long keyId, long amount, String itemId, String displayName) {
@@ -95,6 +94,8 @@ public final class TerminalService implements StorageService.ServerTicker {
         boolean lastAscending = true;
         int lastFirstRow;
         int lastRequestId;
+        int rows = TerminalLayout.DEFAULT_ROWS;
+        int prefs = com.ggrgg.simpleinfinistorage.block.MainStorageBlockEntity.DEFAULT_TERMINAL_PREFS;
         QueryJob query;
         List<TerminalPayloads.Row> pendingRows = List.of();
         int pendingRequestId = -1;
@@ -127,6 +128,7 @@ public final class TerminalService implements StorageService.ServerTicker {
             return;
         }
         RecordId recordId = null;
+        int sessionPrefs = MainStorageBlockEntity.DEFAULT_TERMINAL_PREFS;
         if (state.getBlock() instanceof ExtenderBlock) {
             if (level instanceof ServerLevel serverLevel) {
                 var resolution = service.structures().resolveExtender(serverLevel, pos);
@@ -138,6 +140,7 @@ public final class TerminalService implements StorageService.ServerTicker {
             }
         } else if (level.getBlockEntity(pos) instanceof MainStorageBlockEntity be) {
             recordId = be.recordId();
+            sessionPrefs = be.terminalPrefs();
         }
         if (recordId == null) {
             player.displayClientMessage(Component.translatable("message.simple_infinite_storage.invalid_binding"), true);
@@ -146,24 +149,73 @@ public final class TerminalService implements StorageService.ServerTicker {
         closeExisting(player);
         long sessionId = java.util.concurrent.ThreadLocalRandom.current().nextLong();
         Session session = new Session(player.getUUID(), sessionId, pos, level.dimension().location().toString(), recordId);
+        session.prefs = sessionPrefs;
         engine.retain(recordId);
         engine.loadRecord(recordId);
         sessions.put(player.getUUID(), session);
+        openMenuForSession(player, session, null);
+        if (player.containerMenu == null || !(player.containerMenu instanceof TerminalMenu m)
+                || m.sessionId() != sessionId) {
+            sessions.remove(player.getUUID(), session);
+            engineRelease(recordId);
+        }
+    }
+
+    private void openMenuForSession(ServerPlayer player, Session session, TerminalMenu previous) {
+        if (previous != null) {
+            previous.prepareForHandoff(player);
+        }
         OptionalInt opened = player.openMenu(new MenuProvider() {
             @Override
             public Component getDisplayName() {
-                // The compact UI draws no caption; this title is still the screen's accessible name.
                 return Component.translatable("screen.simple_infinite_storage.terminal");
             }
 
             @Override
             public AbstractContainerMenu createMenu(int containerId, Inventory inventory, Player ignored) {
-                return new TerminalMenu(containerId, inventory, sessionId);
+                return new TerminalMenu(containerId, inventory, session.sessionId, session.rows, session.prefs);
             }
-        }, buffer -> buffer.writeLong(sessionId));
+        }, buffer -> {
+            buffer.writeLong(session.sessionId);
+            buffer.writeInt(session.rows);
+            buffer.writeInt(session.prefs);
+        });
         if (opened.isEmpty()) {
             sessions.remove(player.getUUID(), session);
-            engineRelease(recordId);
+            engineRelease(session.recordId);
+        }
+    }
+
+    public void handleViewport(ServerPlayer player, TerminalPayloads.Viewport payload) {
+        Session session = valid(player, payload.sessionId());
+        if (session == null) {
+            return;
+        }
+        int wanted = Math.max(TerminalLayout.MIN_ROWS, Math.min(TerminalLayout.MAX_ROWS, payload.rows()));
+        if (wanted == session.rows || !(player.containerMenu instanceof TerminalMenu menu)
+                || menu.sessionId() != session.sessionId) {
+            return;
+        }
+        session.rows = wanted;
+        session.query = null;
+        session.pendingRequestId = -1;
+        session.lastRequestId++;
+        openMenuForSession(player, session, menu);
+    }
+
+    public void handlePreferences(ServerPlayer player, TerminalPayloads.Preferences payload) {
+        Session session = valid(player, payload.sessionId());
+        if (session == null) {
+            return;
+        }
+        session.prefs = payload.mask();
+        if (player.containerMenu instanceof TerminalMenu menu && menu.sessionId() == session.sessionId) {
+            menu.setPrefs(session.prefs);
+        }
+        ServerLevel level = server.getLevel(ResourceKey.create(Registries.DIMENSION,
+                ResourceLocation.parse(session.targetDimension)));
+        if (level != null && level.getBlockEntity(session.targetPos) instanceof MainStorageBlockEntity be) {
+            be.setTerminalPrefs(session.prefs);
         }
     }
 
@@ -320,9 +372,10 @@ public final class TerminalService implements StorageService.ServerTicker {
     }
 
     private void sendSortedSlice(ServerPlayer player, QueryJob job, List<StorageEngine.TypeView> sorted, int total) {
-        int actualFirst = Math.min(job.requestedFirstRow, TerminalLayout.maxFirstRow(total));
-        int from = Math.min(total, actualFirst);
-        int to = Math.min(total, from + WINDOW_ROWS);
+        int visibleRows = job.session.rows;
+        int actualFirst = Math.min(job.requestedFirstRow, TerminalLayout.maxFirstRow(total, visibleRows));
+        int from = Math.min(total, actualFirst * TerminalLayout.STORAGE_COLS);
+        int to = Math.min(total, from + visibleRows * TerminalLayout.STORAGE_COLS);
         fetchPageRows(player, job, sorted.subList(from, to), total, actualFirst);
     }
 
@@ -392,9 +445,10 @@ public final class TerminalService implements StorageService.ServerTicker {
         }
         job.matched.sort(comparator);
         int total = job.matched.size();
-        int actualFirst = Math.min(job.requestedFirstRow, TerminalLayout.maxFirstRow(total));
-        int from = Math.min(total, actualFirst);
-        int to = Math.min(total, from + WINDOW_ROWS);
+        int visibleRows = job.session.rows;
+        int actualFirst = Math.min(job.requestedFirstRow, TerminalLayout.maxFirstRow(total, visibleRows));
+        int from = Math.min(total, actualFirst * TerminalLayout.STORAGE_COLS);
+        int to = Math.min(total, from + visibleRows * TerminalLayout.STORAGE_COLS);
         List<StorageEngine.TypeView> pageViews = new ArrayList<>(Math.max(0, to - from));
         for (NameRow row : job.matched.subList(from, to)) {
             pageViews.add(new StorageEngine.TypeView(row.keyId(), row.amount(), row.itemId()));
@@ -695,6 +749,29 @@ public final class TerminalService implements StorageService.ServerTicker {
             reportInsertFailure(player, session, inserted);
         }
         return accepted;
+    }
+
+    /** Auto-refill supply: like-for-like units drawn from stored network items for a craft. */
+    public long refillCraftingStack(ServerPlayer player, long sessionId, ItemStack template, long units) {
+        Session session = valid(player, sessionId);
+        StorageEngine engine = service.engine();
+        if (session == null || engine == null || template.isEmpty() || units <= 0L
+                || engine.stateOf(session.recordId) != StorageEngine.State.READY) {
+            return 0L;
+        }
+        CanonicalKey key = ItemKeyCodec.encode(template, server.registryAccess());
+        long available = engine.getAmount(session.recordId, key).amount();
+        long want = Math.min(units, available);
+        if (want <= 0L) {
+            return 0L;
+        }
+        AmountResult extracted = engine.extract(session.recordId, key, want, false);
+        if (!extracted.ok() || extracted.amount() <= 0L) {
+            return 0L;
+        }
+        session.viewVersion++;
+        refresh(player, session);
+        return extracted.amount();
     }
 
     private void reportInsertFailure(ServerPlayer player, Session session, AmountResult inserted) {

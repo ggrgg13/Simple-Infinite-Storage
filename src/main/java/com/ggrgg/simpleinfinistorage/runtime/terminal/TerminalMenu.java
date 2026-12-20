@@ -39,7 +39,7 @@ import net.minecraft.world.item.crafting.RecipeType;
  * inventory/drop path if storage is unavailable.</p>
  */
 public final class TerminalMenu extends AbstractContainerMenu {
-    public static final int STORAGE_SLOTS = TerminalLayout.STORAGE_SLOTS;
+    public static final int STORAGE_SLOTS = TerminalLayout.DEFAULT_ROWS * TerminalLayout.STORAGE_COLS;
     public static final int CRAFT_START = STORAGE_SLOTS;
     public static final int CRAFT_SLOTS = 9;
     public static final int RESULT_SLOT = CRAFT_START + CRAFT_SLOTS;
@@ -48,38 +48,65 @@ public final class TerminalMenu extends AbstractContainerMenu {
     public static final int HOTBAR_START = MAIN_START + MAIN_SLOTS;
     public static final int HOTBAR_SLOTS = 9;
     public static final int TOTAL_SLOTS = HOTBAR_START + HOTBAR_SLOTS;
+    public static final int DEFAULT_ROWS = TerminalLayout.DEFAULT_ROWS;
     /** Menu button id: return every real crafting-grid stack to storage. */
     public static final int BUTTON_CLEAR_CRAFTING = 0;
 
     private final long sessionId;
-    private final long[] rowKeys = new long[STORAGE_SLOTS];
-    private final DisplayContainer display = new DisplayContainer(STORAGE_SLOTS);
+    private final int initialPrefs;
+    private volatile int prefs;
+    private final int rows;
+    private final int craftStart;
+    private final int resultSlotIndex;
+    private final int mainStart;
+    private final int hotbarStart;
+    private final int totalSlots;
+    private final long[] rowKeys = new long[TerminalLayout.MAX_ROWS * TerminalLayout.STORAGE_COLS];
+    private final DisplayContainer display = new DisplayContainer(TerminalLayout.MAX_ROWS * TerminalLayout.STORAGE_COLS);
     private final Player owner;
     private final TransientCraftingContainer craftingGrid;
     private final ResultContainer resultContainer;
     private boolean returningCraftingGrid;
+    private boolean handoff;
 
     /** Client factory entry point; the session id is the only extra data sent with the screen. */
     public TerminalMenu(int containerId, Inventory playerInventory, RegistryFriendlyByteBuf buffer) {
-        this(containerId, playerInventory, buffer.readLong());
+        this(containerId, playerInventory, buffer.readLong(), buffer.readInt(), buffer.readInt());
     }
 
     /** Creates the common layout; also used server-side with the already allocated session id. */
     public TerminalMenu(int containerId, Inventory playerInventory, long sessionId) {
+        this(containerId, playerInventory, sessionId, TerminalLayout.DEFAULT_ROWS, 4);
+    }
+
+    public TerminalMenu(int containerId, Inventory playerInventory, long sessionId, int requestedRows) {
+        this(containerId, playerInventory, sessionId, requestedRows, 4);
+    }
+
+    public TerminalMenu(int containerId, Inventory playerInventory, long sessionId, int requestedRows, int initialPrefs) {
         super(ModMenus.TERMINAL.get(), containerId);
         this.sessionId = sessionId;
+        this.initialPrefs = initialPrefs;
+        this.prefs = initialPrefs;
+        TerminalLayout layout = new TerminalLayout(TerminalLayout.WIDTH, TerminalLayout.heightForRows(requestedRows),
+                requestedRows);
+        this.rows = layout.rows();
+        this.craftStart = layout.storageSlots();
+        this.resultSlotIndex = craftStart + CRAFT_SLOTS;
+        this.mainStart = resultSlotIndex + 1;
+        this.hotbarStart = mainStart + MAIN_SLOTS;
+        this.totalSlots = hotbarStart + HOTBAR_SLOTS;
         Arrays.fill(rowKeys, -1L);
         this.owner = playerInventory.player;
         this.craftingGrid = new TransientCraftingContainer(this, 3, 3);
         this.resultContainer = new ResultContainer();
-        TerminalLayout layout = new TerminalLayout(TerminalLayout.WIDTH, TerminalLayout.HEIGHT);
-        for (int i = 0; i < STORAGE_SLOTS; i++) {
+        for (int i = 0; i < layout.storageSlots(); i++) {
             addSlot(new StorageSlot(display, i, layout.storageX(i), layout.storageY(i)));
         }
         for (int i = 0; i < CRAFT_SLOTS; i++) {
             addSlot(new Slot(craftingGrid, i, layout.craftX(i), layout.craftY(i)));
         }
-        addSlot(new ResultSlot(owner, craftingGrid, resultContainer, 0, layout.resultX(), layout.resultY()));
+        addSlot(new TerminalResultSlot(owner, layout.resultX(), layout.resultY()));
         for (int i = 0; i < MAIN_SLOTS; i++) {
             int inventoryIndex = 9 + i;
             addSlot(new Slot(playerInventory, inventoryIndex, layout.playerX(inventoryIndex),
@@ -94,9 +121,41 @@ public final class TerminalMenu extends AbstractContainerMenu {
         return sessionId;
     }
 
+    public int initialPrefs() {
+        return initialPrefs;
+    }
+
+    public void setPrefs(int mask) {
+        this.prefs = mask;
+    }
+
+    public boolean autoRefillEnabled() {
+        return (prefs & (1 << 4)) != 0;
+    }
+
+    public int rows() {
+        return rows;
+    }
+
+    public int storageSlots() {
+        return craftStart;
+    }
+
+    public int craftStart() {
+        return craftStart;
+    }
+
+    public int resultSlotIndex() {
+        return resultSlotIndex;
+    }
+
+    public int hotbarStart() {
+        return hotbarStart;
+    }
+
     /** Key currently routed to a virtual slot, or -1 when the slot displays no actionable row. */
     public long rowKey(int slotIndex) {
-        if (slotIndex < 0 || slotIndex >= STORAGE_SLOTS) {
+        if (slotIndex < 0 || slotIndex >= storageSlots()) {
             return -1L;
         }
         return rowKeys[slotIndex];
@@ -114,7 +173,7 @@ public final class TerminalMenu extends AbstractContainerMenu {
     public void applyRows(List<TerminalPayloads.Row> rows) {
         Arrays.fill(rowKeys, -1L);
         display.clearContent();
-        int count = Math.min(STORAGE_SLOTS, rows.size());
+        int count = Math.min(storageSlots(), rows.size());
         for (int i = 0; i < count; i++) {
             TerminalPayloads.Row row = rows.get(i);
             rowKeys[i] = row.keyId();
@@ -129,15 +188,117 @@ public final class TerminalMenu extends AbstractContainerMenu {
         if (!(player instanceof ServerPlayer serverPlayer)) {
             return;
         }
-        if (slotId >= 0 && slotId < STORAGE_SLOTS) {
+        if (slotId >= 0 && slotId < storageSlots()) {
             StorageService service = StorageService.current();
             if (service != null && service.available()) {
                 service.terminal().handleStorageClick(serverPlayer, this, slotId, button, clickType);
             }
             return;
         }
+        if (slotId == resultSlotIndex && clickType == ClickType.QUICK_MOVE && button == 0
+                && autoRefillEnabled()) {
+            autoRefillShiftCraft(serverPlayer);
+            return;
+        }
         // Crafting grid, result, player inventory, carried stack and outside clicks are vanilla.
         super.clicked(slotId, button, clickType, player);
+    }
+
+    /** Shift-craft with auto-refill stops at one normal output stack, refilling from storage. */
+    private void autoRefillShiftCraft(ServerPlayer player) {
+        Slot resultSlot = slots.get(resultSlotIndex);
+        ItemStack first = resultSlot.getItem();
+        if (first.isEmpty()) {
+            return;
+        }
+        ItemStack expected = first.copy();
+        int limit = first.getMaxStackSize();
+        int produced = 0;
+        int guard = 0;
+        while (produced < limit && guard++ < 4096) {
+            ItemStack current = resultSlot.getItem();
+            if (current.isEmpty() || !ItemStack.isSameItemSameComponents(current, expected)
+                    || produced + current.getCount() > limit) {
+                break;
+            }
+            ItemStack moved = quickMoveStack(player, resultSlotIndex);
+            if (moved.isEmpty()) {
+                break;
+            }
+            produced += moved.getCount();
+        }
+        broadcastChanges();
+    }
+
+    /**
+     * Restores the captured crafting pattern from storage after a vanilla craft consumed the
+     * grid. Storage supplies first; only missing amounts fall back to vanilla's grid-based
+     * consumption. Different remainders (e.g. empty buckets) go to storage/player/drop before
+     * the pattern item is restored, so repeated milk crafts work while milk is stored.
+     */
+    private void refillFromStorage(ServerPlayer player, ItemStack[] pattern) {
+        StorageService service = StorageService.current();
+        if (service == null || !service.available()) {
+            return;
+        }
+        for (int i = 0; i < CRAFT_SLOTS; i++) {
+            ItemStack before = pattern[i];
+            if (before == null || before.isEmpty()) {
+                continue;
+            }
+            ItemStack after = craftingGrid.getItem(i);
+            int missing;
+            if (ItemStack.isSameItemSameComponents(after, before)) {
+                missing = before.getCount() - after.getCount();
+            } else {
+                missing = before.getCount();
+            }
+            if (missing <= 0) {
+                continue;
+            }
+            long supplied = service.terminal().refillCraftingStack(player, sessionId, before, missing);
+            if (supplied <= 0) {
+                continue;
+            }
+            if (!after.isEmpty() && !ItemStack.isSameItemSameComponents(after, before)) {
+                // A vanilla remainder occupied this cell. Keep it before restoring the pattern.
+                ItemStack remainder = craftingGrid.removeItemNoUpdate(i);
+                long stored = service.terminal().depositFromPlayerSlot(player, sessionId, remainder);
+                if (stored > 0) {
+                    remainder.shrink((int) Math.min(stored, remainder.getCount()));
+                }
+                if (!remainder.isEmpty() && !player.getInventory().add(remainder)) {
+                    player.drop(remainder, false);
+                }
+                player.getInventory().setChanged();
+                craftingGrid.setItem(i, before.copyWithCount((int) supplied));
+            } else if (after.isEmpty()) {
+                craftingGrid.setItem(i, before.copyWithCount((int) supplied));
+            } else {
+                after.grow((int) supplied);
+            }
+        }
+    }
+
+    /** Result slot that executes normal vanilla crafting, then optionally restores from storage. */
+    private final class TerminalResultSlot extends ResultSlot {
+        TerminalResultSlot(Player player, int x, int y) {
+            super(player, craftingGrid, resultContainer, 0, x, y);
+        }
+
+        @Override
+        public void onTake(Player player, ItemStack stack) {
+            ItemStack[] pattern = new ItemStack[CRAFT_SLOTS];
+            if (autoRefillEnabled()) {
+                for (int i = 0; i < CRAFT_SLOTS; i++) {
+                    pattern[i] = craftingGrid.getItem(i).copy();
+                }
+            }
+            super.onTake(player, stack);
+            if (autoRefillEnabled() && pattern[0] != null && player instanceof ServerPlayer serverPlayer) {
+                refillFromStorage(serverPlayer, pattern);
+            }
+        }
     }
 
     /** Vanilla recipe lookup and result refresh for the real crafting matrix. */
@@ -206,6 +367,23 @@ public final class TerminalMenu extends AbstractContainerMenu {
         }
     }
 
+    /**
+     * Initial viewport negotiation may reopen the menu with a row count that fits the client's
+     * GUI scale. Return any real/carried items first, then let the old menu close without
+     * terminating the shared terminal session.
+     */
+    public void prepareForHandoff(ServerPlayer player) {
+        returnCraftingGrid(player);
+        ItemStack carried = getCarried();
+        if (!carried.isEmpty()) {
+            if (!player.getInventory().add(carried)) {
+                player.drop(carried, false);
+            }
+            setCarried(ItemStack.EMPTY);
+        }
+        handoff = true;
+    }
+
     @Override
     public boolean clickMenuButton(Player player, int buttonId) {
         if (buttonId == BUTTON_CLEAR_CRAFTING && player instanceof ServerPlayer serverPlayer
@@ -224,20 +402,20 @@ public final class TerminalMenu extends AbstractContainerMenu {
      */
     @Override
     public ItemStack quickMoveStack(Player player, int index) {
-        if (!(player instanceof ServerPlayer serverPlayer) || index < 0 || index >= TOTAL_SLOTS) {
+        if (!(player instanceof ServerPlayer serverPlayer) || index < 0 || index >= totalSlots) {
             return ItemStack.EMPTY;
         }
         Slot slot = slots.get(index);
         if (!slot.hasItem()) {
             return ItemStack.EMPTY;
         }
-        if (index == RESULT_SLOT) {
+        if (index == resultSlotIndex) {
             // Same shape as vanilla CraftingMenu: move one result stack, then onTake consumes
             // ingredients and inserts remainders. AbstractContainerMenu's quick-move loop calls
             // us again while the next preview is the same item, so shift-click crafts repeatedly.
             ItemStack result = slot.getItem();
             ItemStack original = result.copy();
-            if (!moveItemStackTo(result, MAIN_START, TOTAL_SLOTS, true)) {
+            if (!moveItemStackTo(result, mainStart, totalSlots, true)) {
                 return ItemStack.EMPTY;
             }
             if (result.isEmpty()) {
@@ -248,10 +426,10 @@ public final class TerminalMenu extends AbstractContainerMenu {
             slot.onTake(player, result);
             return original;
         }
-        if (index >= CRAFT_START && index < CRAFT_START + CRAFT_SLOTS) {
+        if (index >= craftStart && index < craftStart + CRAFT_SLOTS) {
             ItemStack stack = slot.getItem();
             ItemStack original = stack.copy();
-            if (!moveItemStackTo(stack, MAIN_START, TOTAL_SLOTS, false)) {
+            if (!moveItemStackTo(stack, mainStart, totalSlots, false)) {
                 return ItemStack.EMPTY;
             }
             if (stack.isEmpty()) {
@@ -265,7 +443,7 @@ public final class TerminalMenu extends AbstractContainerMenu {
             slot.onTake(player, stack);
             return original;
         }
-        if (index >= MAIN_START && index < TOTAL_SLOTS) {
+        if (index >= mainStart && index < totalSlots) {
             StorageService service = StorageService.current();
             if (service == null || !service.available()) {
                 return ItemStack.EMPTY;
@@ -290,7 +468,7 @@ public final class TerminalMenu extends AbstractContainerMenu {
 
     @Override
     public void removed(Player player) {
-        if (player instanceof ServerPlayer serverPlayer) {
+        if (player instanceof ServerPlayer serverPlayer && !handoff) {
             returnCraftingGrid(serverPlayer);
             StorageService service = StorageService.current();
             if (service != null) {
@@ -303,7 +481,7 @@ public final class TerminalMenu extends AbstractContainerMenu {
     @Override
     public boolean canDragTo(Slot slot) {
         // Dragging works on the real crafting grid and player slots, never on virtual rows.
-        return slot.index >= STORAGE_SLOTS && super.canDragTo(slot);
+        return slot.index >= storageSlots() && super.canDragTo(slot);
     }
 
     /** A virtual display slot; its contents are a window snapshot, not a readable inventory. */

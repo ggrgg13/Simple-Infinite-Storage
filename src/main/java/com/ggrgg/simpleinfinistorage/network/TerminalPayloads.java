@@ -126,6 +126,38 @@ public final class TerminalPayloads {
         }
     }
 
+    /** Client-selected visible row count that fits its actual logical screen height/GUI scale. */
+    public record Viewport(long sessionId, int rows) implements CustomPacketPayload {
+        public static final Type<Viewport> TYPE = new Type<>(id("terminal_viewport"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, Viewport> CODEC = StreamCodec.of(
+                (buffer, value) -> {
+                    buffer.writeLong(value.sessionId());
+                    buffer.writeVarInt(value.rows());
+                },
+                buffer -> new Viewport(buffer.readLong(), buffer.readVarInt()));
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /** Per-block remembered terminal preferences: sort, direction, auto-focus, auto-refill. */
+    public record Preferences(long sessionId, int mask) implements CustomPacketPayload {
+        public static final Type<Preferences> TYPE = new Type<>(id("terminal_preferences"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, Preferences> CODEC = StreamCodec.of(
+                (buffer, value) -> {
+                    buffer.writeLong(value.sessionId());
+                    buffer.writeVarInt(value.mask());
+                },
+                buffer -> new Preferences(buffer.readLong(), buffer.readVarInt()));
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
     /** Short transient server notice; the key is translated and shown client-side. */
     public record Notice(long sessionId, String translationKey) implements CustomPacketPayload {
         public static final Type<Notice> TYPE = new Type<>(id("terminal_notice"));

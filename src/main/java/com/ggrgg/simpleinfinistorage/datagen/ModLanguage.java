@@ -30,9 +30,11 @@ public final class ModLanguage extends LanguageProvider {
         add("screen.simple_infinite_storage.terminal", zh ? "存储终端" : "Storage Terminal");
         add("terminal.search", zh ? "搜索物品…" : "Search items…");
         add("terminal.clear_grid", zh ? "清空合成格" : "Clear grid");
-        add("terminal.sort.name.tooltip", zh ? "按名称排序，再次点击切换升序/降序" : "Sort by name; click again to reverse");
-        add("terminal.sort.amount.tooltip", zh ? "按数量排序，再次点击切换升序/降序" : "Sort by amount; click again to reverse");
-        add("terminal.sort.item_id.tooltip", zh ? "按物品 ID 排序，再次点击切换升序/降序" : "Sort by item ID; click again to reverse");
+        add("terminal.sort.name.tooltip", zh ? "按名称排序" : "Sort by name");
+        add("terminal.sort.amount.tooltip", zh ? "按数量排序" : "Sort by amount");
+        add("terminal.sort.item_id.tooltip", zh ? "按物品 ID 排序" : "Sort by item ID");
+        add("terminal.autofocus.tooltip", zh ? "打开时自动聚焦搜索栏：%s" : "Auto-focus search on open: %s");
+        add("terminal.autorefill.tooltip", zh ? "合成自动补充（优先消耗存储）：%s" : "Crafting auto-refill (consume storage first): %s");
         add("terminal.state.loading", zh ? "正在载入存储…" : "Loading storage…");
         add("terminal.state.unavailable", zh ? "存储当前不可用" : "Storage is unavailable");
         add("terminal.state.missing", zh ? "该存储记录已被删除" : "This storage record was deleted");
