@@ -1,6 +1,7 @@
 package com.ggrgg.simpleinfinistorage.registry;
 
 import com.ggrgg.simpleinfinistorage.SimpleInfiniteStorage;
+import com.ggrgg.simpleinfinistorage.io.IoMenu;
 import com.ggrgg.simpleinfinistorage.runtime.terminal.TerminalMenu;
 
 import net.minecraft.core.registries.Registries;
@@ -15,6 +16,8 @@ public final class ModMenus {
 
     public static final DeferredHolder<MenuType<?>, MenuType<TerminalMenu>> TERMINAL = MENUS.register("terminal",
             () -> IMenuTypeExtension.create(TerminalMenu::new));
+    public static final DeferredHolder<MenuType<?>, MenuType<IoMenu>> IO_PORT = MENUS.register("io_port",
+            () -> IMenuTypeExtension.create(IoMenu::new));
 
     private ModMenus() {
     }

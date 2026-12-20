@@ -16,8 +16,6 @@ public final class ModNetwork {
                 (payload, context) -> context.enqueueWork(() -> ClientPayloadHandlers.onPage(payload)));
         registrar.playToClient(TerminalPayloads.Notice.TYPE, TerminalPayloads.Notice.CODEC,
                 (payload, context) -> context.enqueueWork(() -> ClientPayloadHandlers.onNotice(payload)));
-        registrar.playToClient(IoPayloads.Open.TYPE, IoPayloads.Open.CODEC,
-                (payload, context) -> context.enqueueWork(() -> ClientPayloadHandlers.onIoOpen(payload)));
         registrar.playToClient(IoPayloads.Notice.TYPE, IoPayloads.Notice.CODEC,
                 (payload, context) -> context.enqueueWork(() -> ClientPayloadHandlers.onIoNotice(payload)));
 

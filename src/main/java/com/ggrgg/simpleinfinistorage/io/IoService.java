@@ -29,6 +29,11 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.MenuProvider;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.items.IItemHandler;
@@ -102,8 +107,18 @@ public final class IoService implements StorageService.ServerTicker {
             long sessionId = java.util.concurrent.ThreadLocalRandom.current().nextLong();
             settingsSessions.put(player.getUUID(), new IoUiSession(sessionId, level.dimension().location().toString(),
                     entity.getBlockPos().immutable()));
-            PacketDistributor.sendToPlayer(online, new com.ggrgg.simpleinfinistorage.network.IoPayloads.Open(
-                    sessionId, runtime.settings.toJson()));
+            String settingsJson = runtime.settings.toJson();
+            online.openMenu(new MenuProvider() {
+                @Override
+                public Component getDisplayName() {
+                    return Component.translatable("screen.simple_infinite_storage.io_settings");
+                }
+
+                @Override
+                public AbstractContainerMenu createMenu(int containerId, Inventory inventory, Player ignored) {
+                    return new IoMenu(containerId, inventory, sessionId, settingsJson);
+                }
+            }, buffer -> IoMenu.writeExtraData(buffer, sessionId, settingsJson));
         };
         if (runtime.settingsLoaded) {
             open.run();

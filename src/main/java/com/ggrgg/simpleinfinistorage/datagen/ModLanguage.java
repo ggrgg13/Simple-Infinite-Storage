@@ -103,23 +103,22 @@ public final class ModLanguage extends LanguageProvider {
         add("io.face.input", zh ? "接受输入：%s" : "Accept input: %s");
         add("io.face.output", zh ? "启用输出：%s" : "Enable output: %s");
         add("io.face.tooltip", zh ? "%s · %s · 输入%s · 输出%s" : "%s · %s · input %s · output %s");
-        add("io.passive_hint", zh ? "输入为被动接收：仅接受外部推送，不限速" : "Passive input: external pushes only, no speed limit");
-        add("io.output_heading", zh ? "输出分类" : "Output classification");
         add("io.row.nbt", zh ? "匹配 NBT：%s" : "Match NBT: %s");
         add("io.row.durability", zh ? "匹配耐久：%s" : "Durability: %s");
         add("io.row.whitelist", zh ? "白名单" : "Whitelist");
         add("io.row.blacklist", zh ? "黑名单" : "Blacklist");
-        add("io.ghost.hint", zh ? "拖动物品到空槽，右键清除" : "Drag item here; right-click clears");
-        add("io.search.label", zh ? "文本分类（AE 搜索）" : "Text classification (AE search)");
+        add("io.row.mode.tooltip", zh ? "筛选模式：%s" : "Filter mode: %s");
         add("io.search", zh ? "输出文本分类" : "Output text classification");
         add("io.search.hint", zh ? "#c:ingots !#c:copper | #c:gems" : "#c:ingots !#c:copper | #c:gems");
-        add("io.search.legend", zh ? "空格=且  |=或  !=排除  #=标签  *=ID  @=模组"
-                : "Space=AND  |=OR  !=NOT  #tag  *id  @mod");
+        add("io.search.legend.logic", zh ? "空格 = 且（同时满足）   | = 或（任一）   ! = 排除"
+                : "space = AND   | = OR   ! = exclude");
+        add("io.search.legend.terms", zh ? "# 标签   * 物品ID   @ 模组ID   $ 提示文本"
+                : "# tag   * item ID   @ modID   $ tooltip");
         add("io.search.restriction", zh ? "输出文本仅接受 #标签、*物品ID、@模组ID；显示名和 $tooltip 只用于终端搜索。"
                 : "Output text accepts only #tag, *item id and @modid; names and $tooltip are terminal-only.");
-        add("io.apply", zh ? "应用并保存" : "Apply and save");
-        add("io.notice.saved", zh ? "端口设置已保存到存档数据库。" : "Port settings saved to the save database.");
-        add("io.notice.invalid", zh ? "端口设置无效或端口已不存在。" : "Port settings are invalid or the port no longer exists.");
+        add("io.apply", zh ? "应用并保存" : "Apply & save");
+        add("io.notice.saved", zh ? "已保存全部六个面的设置。" : "Saved settings for all six faces.");
+        add("io.notice.invalid", zh ? "设置无效或端口已不存在。" : "Settings invalid or port unavailable.");
         add("io.notice.invalid_selector", zh ? "输出分类无效：%s" : "Invalid output classification: %s");
     }
 }

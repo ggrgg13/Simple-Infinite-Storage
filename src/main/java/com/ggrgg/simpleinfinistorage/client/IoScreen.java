@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.ggrgg.simpleinfinistorage.SimpleInfiniteStorage;
+import com.ggrgg.simpleinfinistorage.io.IoMenu;
 import com.ggrgg.simpleinfinistorage.network.IoPayloads;
 import com.ggrgg.simpleinfinistorage.search.SearchQuery;
 import com.ggrgg.simpleinfinistorage.storage.IoPortSettings;
@@ -14,7 +15,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
-import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
@@ -26,26 +27,21 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * Original vanilla-grey I/O port editor. The six-face selector stays beside the main panel;
- * clicking a face switches the main panel to that face's settings. Input is passive. Output
- * classification is two always-active ghost rows plus one shared AE-style expression. The
- * player inventory is drawn only as an interaction source: dragging a slot copies its prototype
- * into a ghost target and never removes or moves the real item.
+ * Original vanilla-grey I/O editor on a real player-inventory menu. Six face buttons stay on the
+ * left; clicking changes the main panel. Only the two classification rows are ghost slots: real
+ * inventory clicks belong to vanilla, and a stack on the cursor can be dropped onto a ghost slot
+ * to copy its prototype without consuming the held stack. Text search and backend semantics live
+ * outside this client class. The menu also makes JEI render its normal recipe/bookmark overlay.
  */
-public final class IoScreen extends Screen {
+public final class IoScreen extends AbstractContainerScreen<IoMenu> {
     private static final ResourceLocation BACKGROUND = ResourceLocation.fromNamespaceAndPath(
             SimpleInfiniteStorage.MODID, "textures/gui/io_settings.png");
     public static final int W = 320;
-    public static final int H = 328;
-    private static final int SLOT_X = 79;
+    public static final int H = 232;
+    public static final int GHOST_X = 148;
+    public static final int ROW1_Y = 54;
+    public static final int ROW2_Y = 76;
     private static final int SLOT_STEP = 18;
-    private static final int ROW1_SLOTS_Y = 94;
-    private static final int ROW2_SLOTS_Y = 136;
-    private static final int ROW1_CONTROLS_Y = 112;
-    private static final int ROW2_CONTROLS_Y = 154;
-    private static final int SEARCH_Y = 186;
-    private static final int INV_MAIN_Y = 246;
-    private static final int INV_HOTBAR_Y = 306;
     private static final int TITLE_COLOR = 0x404040;
     private static final int HINT_COLOR = 0x505050;
     private static final int OK_COLOR = 0x006000;
@@ -60,8 +56,6 @@ public final class IoScreen extends Screen {
     private final long sessionId;
     private IoPortSettings settings;
     private Direction selectedFace = Direction.UP;
-    private int left;
-    private int top;
     private EditBox searchBox;
     private Button faceButton;
     private Button inputButton;
@@ -70,16 +64,17 @@ public final class IoScreen extends Screen {
     private final Button[] nbtButtons = new Button[2];
     private final Button[] durabilityButtons = new Button[2];
     private final Button[] modeButtons = new Button[2];
-    private ItemStack heldGhost = ItemStack.EMPTY;
     private String notice = "";
     private boolean noticeOk = true;
     private boolean closedSent;
 
-    public IoScreen(IoPayloads.Open open) {
-        super(Component.translatable("screen.simple_infinite_storage.io_settings"));
-        this.sessionId = open.sessionId();
+    public IoScreen(IoMenu menu, Inventory inventory, Component title) {
+        super(menu, inventory, title);
+        this.sessionId = menu.sessionId();
+        this.imageWidth = W;
+        this.imageHeight = H;
         try {
-            this.settings = IoPortSettings.fromJson(open.settingsJson());
+            this.settings = IoPortSettings.fromJson(menu.settingsJson());
         } catch (RuntimeException e) {
             this.settings = new IoPortSettings();
             this.notice = Component.translatable("io.notice.invalid").getString();
@@ -89,71 +84,69 @@ public final class IoScreen extends Screen {
 
     @Override
     protected void init() {
-        left = Math.max(0, (width - W) / 2 - (width >= W + 80 ? 32 : 0));
-        top = Math.max(0, (height - H) / 2);
+        super.init();
 
+        addRenderableWidget(Button.builder(Component.empty(), button -> {
+            IoPortSettings.FaceSettings face = currentFace();
+            face.enabled = !face.enabled;
+            updateToggleLabels();
+        }).bounds(leftPos + 86, topPos + 8, 106, 18).build());
+        faceButton = (Button) renderables.get(renderables.size() - 1);
         addRenderableWidget(Button.builder(Component.translatable("io.all_on"), button -> {
             settings.allFacesEnabled(true);
             updateToggleLabels();
-        }).bounds(left + 184, top + 3, 54, 16).build());
+        }).bounds(leftPos + 196, topPos + 8, 54, 18).build());
         addRenderableWidget(Button.builder(Component.translatable("io.all_off"), button -> {
             settings.allFacesEnabled(false);
             updateToggleLabels();
-        }).bounds(left + 242, top + 3, 54, 16).build());
+        }).bounds(leftPos + 254, topPos + 8, 54, 18).build());
 
         for (Direction direction : FACE_ORDER) {
             int[] grid = faceGrid(direction);
             Button button = Button.builder(faceShortLabel(direction), b -> selectFace(direction))
-                    .bounds(left + grid[0], top + grid[1], 18, 18).build();
+                    .bounds(leftPos + grid[0], topPos + grid[1], 18, 18).build();
             faceButtons.put(direction, button);
             addRenderableWidget(button);
         }
 
-        faceButton = Button.builder(Component.empty(), button -> {
-            IoPortSettings.FaceSettings face = currentFace();
-            face.enabled = !face.enabled;
-            updateToggleLabels();
-        }).bounds(left + 80, top + 24, 108, 18).build();
-        addRenderableWidget(faceButton);
         inputButton = Button.builder(Component.empty(), button -> {
             IoPortSettings.FaceSettings face = currentFace();
             face.inputEnabled = !face.inputEnabled;
             updateToggleLabels();
-        }).bounds(left + 192, top + 24, 108, 18).build();
+        }).bounds(leftPos + 86, topPos + 30, 110, 18).build();
         addRenderableWidget(inputButton);
         outputButton = Button.builder(Component.empty(), button -> {
             IoPortSettings.FaceSettings face = currentFace();
             face.outputEnabled = !face.outputEnabled;
             updateToggleLabels();
-        }).bounds(left + 80, top + 46, 108, 18).build();
+        }).bounds(leftPos + 200, topPos + 30, 110, 18).build();
         addRenderableWidget(outputButton);
 
-        int[] controlX = {80, 155, 242};
-        int[] controlW = {72, 84, 62};
+        int[] controlX = {86, 106, 126};
         for (int row = 0; row < 2; row++) {
             final int rowIndex = row;
-            int y = top + (row == 0 ? ROW1_CONTROLS_Y : ROW2_CONTROLS_Y);
+            int y = topPos + (row == 0 ? ROW1_Y : ROW2_Y);
             nbtButtons[row] = Button.builder(Component.empty(), button -> {
                 OutputClassification.GhostRow ghostRow = currentFilter().row(rowIndex);
                 ghostRow.matchComponents = !ghostRow.matchComponents;
                 updateToggleLabels();
-            }).bounds(left + controlX[0], y, controlW[0], 18).build();
+            }).bounds(leftPos + controlX[0], y, 18, 18).build();
             durabilityButtons[row] = Button.builder(Component.empty(), button -> {
                 OutputClassification.GhostRow ghostRow = currentFilter().row(rowIndex);
                 ghostRow.matchDurability = !ghostRow.matchDurability;
                 updateToggleLabels();
-            }).bounds(left + controlX[1], y, controlW[1], 18).build();
+            }).bounds(leftPos + controlX[1], y, 18, 18).build();
             modeButtons[row] = Button.builder(Component.empty(), button -> {
                 OutputClassification.GhostRow ghostRow = currentFilter().row(rowIndex);
                 ghostRow.whitelist = !ghostRow.whitelist;
                 updateToggleLabels();
-            }).bounds(left + controlX[2], y, controlW[2], 18).build();
+            }).bounds(leftPos + controlX[2], y, 18, 18).build();
             addRenderableWidget(nbtButtons[row]);
             addRenderableWidget(durabilityButtons[row]);
             addRenderableWidget(modeButtons[row]);
         }
 
-        searchBox = new EditBox(font, left + 80, top + SEARCH_Y, 224, 16, Component.translatable("io.search"));
+        searchBox = new EditBox(font, leftPos + 86, topPos + 100, 224, 16, Component.translatable("io.search"));
         searchBox.setMaxLength(SearchQuery.MAX_LENGTH);
         searchBox.setHint(Component.translatable("io.search.hint"));
         searchBox.setTooltip(Tooltip.create(Component.translatable("io.search.restriction")));
@@ -166,7 +159,7 @@ public final class IoScreen extends Screen {
         addRenderableWidget(searchBox);
 
         addRenderableWidget(Button.builder(Component.translatable("io.apply"), this::apply)
-                .bounds(left + 80, top + 216, 96, 18).build());
+                .bounds(leftPos + 4, topPos + 92, 74, 20).build());
         updateToggleLabels();
     }
 
@@ -211,7 +204,6 @@ public final class IoScreen extends Screen {
             faceButton.setMessage(Component.translatable("io.face.enabled", stateLabel(face.enabled)));
             inputButton.setMessage(Component.translatable("io.face.input", stateLabel(face.inputEnabled)));
             outputButton.setMessage(Component.translatable("io.face.output", stateLabel(face.outputEnabled)));
-            faceButton.visible = inputButton.visible = outputButton.visible = true;
         }
         for (Direction direction : FACE_ORDER) {
             Button button = faceButtons.get(direction);
@@ -219,7 +211,6 @@ public final class IoScreen extends Screen {
                 continue;
             }
             IoPortSettings.FaceSettings faceState = settings.face(direction.getName());
-            button.setMessage(faceShortLabel(direction));
             button.setTooltip(Tooltip.create(Component.translatable("io.face.tooltip",
                     Component.translatable("io.face." + direction.getName()), stateLabel(faceState.enabled),
                     stateLabel(faceState.inputEnabled), stateLabel(faceState.outputEnabled))));
@@ -229,21 +220,23 @@ public final class IoScreen extends Screen {
                 continue;
             }
             OutputClassification.GhostRow ghostRow = currentFilter().row(row);
-            nbtButtons[row].setMessage(Component.translatable("io.row.nbt", stateLabel(ghostRow.matchComponents)));
-            durabilityButtons[row].setMessage(Component.translatable("io.row.durability",
-                    stateLabel(ghostRow.matchDurability)));
-            modeButtons[row].setMessage(Component.translatable(ghostRow.whitelist ? "io.row.whitelist"
-                    : "io.row.blacklist"));
+            nbtButtons[row].setMessage(Component.literal(ghostRow.matchComponents ? "N*" : "N"));
+            nbtButtons[row].setTooltip(Tooltip.create(
+                    Component.translatable("io.row.nbt", stateLabel(ghostRow.matchComponents))));
+            durabilityButtons[row].setMessage(Component.literal(ghostRow.matchDurability ? "D*" : "D"));
+            durabilityButtons[row].setTooltip(Tooltip.create(
+                    Component.translatable("io.row.durability", stateLabel(ghostRow.matchDurability))));
+            modeButtons[row].setMessage(Component.literal(ghostRow.whitelist ? "W" : "B"));
+            modeButtons[row].setTooltip(Tooltip.create(Component.translatable("io.row.mode.tooltip",
+                    Component.translatable(ghostRow.whitelist ? "io.row.whitelist" : "io.row.blacklist"))));
         }
     }
 
+    /** Serializes the entire six-face settings object, not only the currently selected face. */
     private void apply(Button button) {
         try {
             for (String name : IoPortSettings.FACES) {
                 settings.face(name).filter.query();
-            }
-            // A rule edited through this visual UI no longer relies on the opaque v1 fallback.
-            for (String name : IoPortSettings.FACES) {
                 settings.face(name).filter.legacyKeyId = null;
             }
             PacketDistributor.sendToServer(new IoPayloads.Save(sessionId, settings.toJson()));
@@ -263,7 +256,6 @@ public final class IoScreen extends Screen {
 
     @Override
     public void removed() {
-        heldGhost = ItemStack.EMPTY;
         super.removed();
         if (!closedSent) {
             closedSent = true;
@@ -277,76 +269,34 @@ public final class IoScreen extends Screen {
     }
 
     @Override
-    public void renderBackground(GuiGraphics gui, int mouseX, int mouseY, float partialTick) {
-        renderTransparentBackground(gui);
+    protected void renderBg(GuiGraphics gui, float partialTick, int mouseX, int mouseY) {
+        gui.blit(BACKGROUND, leftPos, topPos, 0, 0.0F, 0.0F, W, H, W, H);
     }
 
     @Override
     public void render(GuiGraphics gui, int mouseX, int mouseY, float partialTick) {
-        renderBackground(gui, mouseX, mouseY, partialTick);
-        gui.blit(BACKGROUND, left, top, 0, 0.0F, 0.0F, W, H, W, H);
-        gui.drawString(font, title, left + 8, top + 8, TITLE_COLOR, false);
-        gui.drawString(font, Component.translatable("io.passive_hint"), left + 80, top + 71, HINT_COLOR, false);
-        gui.drawString(font, Component.translatable("io.output_heading"), left + 80, top + 83, TITLE_COLOR, false);
-        renderGhostSlots(gui);
-        renderInventory(gui);
-        renderLabels(gui);
+        // AbstractContainerScreen renders the dimmed world, our untinted texture, real slots,
+        // vanilla carried stack and JEI-compatible hooks exactly once.
         super.render(gui, mouseX, mouseY, partialTick);
         renderFaceIndicators(gui);
-        if (!heldGhost.isEmpty()) {
-            gui.renderItem(heldGhost, mouseX - 8, mouseY - 8);
-        } else {
-            int[] ghost = ghostAt(mouseX, mouseY);
-            if (ghost != null) {
-                ItemStack stack = currentFilter().row(ghost[0]).getSlot(ghost[1]);
-                if (!stack.isEmpty()) {
-                    gui.renderTooltip(font, stack, mouseX, mouseY);
-                }
-            }
-        }
     }
 
-    private void renderGhostSlots(GuiGraphics gui) {
+    @Override
+    protected void renderLabels(GuiGraphics gui, int mouseX, int mouseY) {
         for (int row = 0; row < 2; row++) {
-            int y = top + (row == 0 ? ROW1_SLOTS_Y : ROW2_SLOTS_Y);
+            int y = row == 0 ? ROW1_Y : ROW2_Y;
             OutputClassification.GhostRow ghostRow = currentFilter().row(row);
             for (int slot = 0; slot < OutputClassification.GHOST_SLOTS; slot++) {
                 ItemStack stack = ghostRow.getSlot(slot);
                 if (!stack.isEmpty()) {
-                    gui.renderItem(stack, left + SLOT_X + slot * SLOT_STEP, y);
+                    gui.renderItem(stack, GHOST_X + slot * SLOT_STEP, y);
                 }
             }
         }
-    }
-
-    private void renderInventory(GuiGraphics gui) {
-        if (height < H || minecraft == null || minecraft.player == null) {
-            return;
-        }
-        Inventory inventory = minecraft.player.getInventory();
-        for (int row = 0; row < 3; row++) {
-            for (int col = 0; col < 9; col++) {
-                ItemStack stack = inventory.getItem(9 + row * 9 + col);
-                if (!stack.isEmpty()) {
-                    gui.renderItem(stack, left + SLOT_X + col * SLOT_STEP,
-                            top + INV_MAIN_Y + row * SLOT_STEP);
-                }
-            }
-        }
-        for (int col = 0; col < 9; col++) {
-            ItemStack stack = inventory.getItem(col);
-            if (!stack.isEmpty()) {
-                gui.renderItem(stack, left + SLOT_X + col * SLOT_STEP, top + INV_HOTBAR_Y);
-            }
-        }
-    }
-
-    private void renderLabels(GuiGraphics gui) {
-        gui.drawString(font, Component.translatable("io.search.label"), left + 80, top + 176, TITLE_COLOR, false);
-        gui.drawString(font, Component.translatable("io.search.legend"), left + 80, top + 205, HINT_COLOR, false);
-        gui.drawString(font, Component.translatable("io.ghost.hint"), left + 80, top + 234, HINT_COLOR, true);
+        gui.drawString(font, Component.translatable("io.search.legend.logic"), 86, 119, HINT_COLOR, false);
+        gui.drawString(font, Component.translatable("io.search.legend.terms"), 86, 128, HINT_COLOR, false);
         if (!notice.isEmpty()) {
-            gui.drawWordWrap(font, Component.literal(notice), left + 182, top + 212, 122,
+            gui.drawWordWrap(font, Component.literal(notice), 4, 116, 74,
                     noticeOk ? OK_COLOR : ERROR_COLOR);
         }
     }
@@ -354,8 +304,8 @@ public final class IoScreen extends Screen {
     private void renderFaceIndicators(GuiGraphics gui) {
         for (Direction direction : FACE_ORDER) {
             int[] grid = faceGrid(direction);
-            int x = left + grid[0];
-            int y = top + grid[1];
+            int x = leftPos + grid[0];
+            int y = topPos + grid[1];
             if (direction == selectedFace) {
                 gui.fill(x - 2, y - 2, x + 20, y - 1, 0xFFFFFFFF);
                 gui.fill(x - 2, y + 18, x + 20, y + 19, 0xFFFFFFFF);
@@ -371,47 +321,25 @@ public final class IoScreen extends Screen {
     }
 
     private int[] ghostAt(double mouseX, double mouseY) {
-        double relX = mouseX - left - SLOT_X + 1;
+        double relX = mouseX - leftPos - GHOST_X + 1;
         if (relX < 0 || relX >= SLOT_STEP * OutputClassification.GHOST_SLOTS) {
             return null;
         }
         int slot = (int) (relX / SLOT_STEP);
-        double relY = mouseY - top;
-        if (relY >= ROW1_SLOTS_Y - 1 && relY < ROW1_SLOTS_Y - 1 + 18) {
+        double relY = mouseY - topPos;
+        if (relY >= ROW1_Y - 1 && relY < ROW1_Y - 1 + 18) {
             return new int[]{0, slot};
         }
-        if (relY >= ROW2_SLOTS_Y - 1 && relY < ROW2_SLOTS_Y - 1 + 18) {
+        if (relY >= ROW2_Y - 1 && relY < ROW2_Y - 1 + 18) {
             return new int[]{1, slot};
         }
         return null;
     }
 
-    private int inventoryAt(double mouseX, double mouseY) {
-        if (height < H) {
-            return -1;
-        }
-        double relX = mouseX - left - SLOT_X + 1;
-        if (relX < 0 || relX >= SLOT_STEP * 9) {
-            return -1;
-        }
-        int col = (int) (relX / SLOT_STEP);
-        double relY = mouseY - top;
-        for (int row = 0; row < 3; row++) {
-            double y = INV_MAIN_Y + row * SLOT_STEP - 1;
-            if (relY >= y && relY < y + 18) {
-                return 9 + row * 9 + col;
-            }
-        }
-        if (relY >= INV_HOTBAR_Y - 1 && relY < INV_HOTBAR_Y - 1 + 18) {
-            return col;
-        }
-        return -1;
-    }
-
     /** Screen-space ghost slot area used by the optional JEI drag handler. */
     public Rect2i ghostArea(int row, int slot) {
-        int y = top + (row == 0 ? ROW1_SLOTS_Y : ROW2_SLOTS_Y) - 1;
-        return new Rect2i(left + SLOT_X + slot * SLOT_STEP - 1, y, 18, 18);
+        int y = topPos + (row == 0 ? ROW1_Y : ROW2_Y) - 1;
+        return new Rect2i(leftPos + GHOST_X + slot * SLOT_STEP - 1, y, 18, 18);
     }
 
     public boolean isGhostSlotEmpty(int row, int slot) {
@@ -424,63 +352,62 @@ public final class IoScreen extends Screen {
         }
     }
 
+    private void copyCarriedIntoGhost(int row, int slot) {
+        ItemStack carried = menu.getCarried();
+        if (!carried.isEmpty()) {
+            currentFilter().row(row).setSlot(slot, carried);
+        }
+    }
+
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (super.mouseClicked(mouseX, mouseY, button)) {
-            return true;
-        }
-        if (searchBox != null && searchBox.isFocused()) {
-            searchBox.setFocused(false);
-            setFocused(null);
-        }
         int[] ghost = ghostAt(mouseX, mouseY);
-        if (button == 1 && ghost != null) {
-            currentFilter().row(ghost[0]).setSlot(ghost[1], ItemStack.EMPTY);
+        if (ghost != null) {
+            if (searchBox != null && searchBox.isFocused()) {
+                searchBox.setFocused(false);
+                setFocused(null);
+            }
+            if (button == 1) {
+                currentFilter().row(ghost[0]).setSlot(ghost[1], ItemStack.EMPTY);
+            } else if (button == 0) {
+                // Copy the held prototype, never remove it: only this filter slot is a ghost.
+                copyCarriedIntoGhost(ghost[0], ghost[1]);
+            }
             return true;
         }
-        if (button == 0) {
-            if (ghost != null) {
-                if (!heldGhost.isEmpty()) {
-                    currentFilter().row(ghost[0]).setSlot(ghost[1], heldGhost);
-                    heldGhost = ItemStack.EMPTY;
-                } else {
-                    currentFilter().row(ghost[0]).setSlot(ghost[1], ItemStack.EMPTY);
-                }
-                return true;
-            }
-            int inventorySlot = inventoryAt(mouseX, mouseY);
-            if (inventorySlot >= 0 && minecraft != null && minecraft.player != null) {
-                ItemStack stack = minecraft.player.getInventory().getItem(inventorySlot);
-                if (!stack.isEmpty()) {
-                    heldGhost = stack.copyWithCount(1);
-                    return true;
-                }
-            }
-        }
-        return false;
+        return super.mouseClicked(mouseX, mouseY, button);
     }
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        if (heldGhost.isEmpty()) {
-            return super.mouseReleased(mouseX, mouseY, button);
+        int[] ghost = ghostAt(mouseX, mouseY);
+        if (ghost != null) {
+            if (button == 0) {
+                // A drag started on a real inventory slot finishes here by copying, not dropping.
+                copyCarriedIntoGhost(ghost[0], ghost[1]);
+            }
+            return true;
         }
-        if (button == 0) {
+        return super.mouseReleased(mouseX, mouseY, button);
+    }
+
+    @Override
+    protected void renderTooltip(GuiGraphics gui, int mouseX, int mouseY) {
+        if (menu.getCarried().isEmpty()) {
             int[] ghost = ghostAt(mouseX, mouseY);
             if (ghost != null) {
-                currentFilter().row(ghost[0]).setSlot(ghost[1], heldGhost);
+                ItemStack stack = currentFilter().row(ghost[0]).getSlot(ghost[1]);
+                if (!stack.isEmpty()) {
+                    gui.renderTooltip(font, stack, mouseX, mouseY);
+                    return;
+                }
             }
         }
-        heldGhost = ItemStack.EMPTY;
-        return true;
+        super.renderTooltip(gui, mouseX, mouseY);
     }
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (!heldGhost.isEmpty() && keyCode == GLFW.GLFW_KEY_ESCAPE) {
-            heldGhost = ItemStack.EMPTY;
-            return true;
-        }
         if (searchBox != null && searchBox.isFocused()) {
             if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
                 return super.keyPressed(keyCode, scanCode, modifiers);

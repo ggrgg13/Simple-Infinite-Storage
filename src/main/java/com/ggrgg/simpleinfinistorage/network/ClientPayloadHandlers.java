@@ -21,10 +21,6 @@ public final class ClientPayloadHandlers {
         }
     }
 
-    public static void onIoOpen(IoPayloads.Open payload) {
-        Minecraft.getInstance().setScreen(new com.ggrgg.simpleinfinistorage.client.IoScreen(payload));
-    }
-
     public static void onIoNotice(IoPayloads.Notice payload) {
         if (Minecraft.getInstance().screen instanceof com.ggrgg.simpleinfinistorage.client.IoScreen screen) {
             screen.acceptNotice(payload);

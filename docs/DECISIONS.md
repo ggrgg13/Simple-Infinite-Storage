@@ -853,16 +853,23 @@ disabled face or one with input off refuses everything; an enabled one accepts u
 64-bit ceiling, remaining atomic and returning only the unaccepted remainder. Output speed remains
 a separate port-level allowance and each output tick stays bounded by the scan/offer budgets.
 
-**Output classification UI.** A persistent six-button vanilla-grey selector sits left of the main
-panel (top-centre Up; West/North/East; bottom-left Down, bottom-centre South). Clicking switches
-the main panel; selected outline and input/output markers expose all face states. The output
-section has two nine-slot ghost rows plus one text query. Ghosts come from dragging a player
-inventory prototype or optionally from JEI's typed ghost-handler API; the source stack is never
-consumed. Right-click clears a ghost. Each row independently toggles whitelist/blacklist,
-matching non-durability data components, and exact vanilla `minecraft:damage`. Count is ignored.
-JEI is compile-only optional; without it the same editor works from the player inventory.
-When the logical screen height is below 328 (for example GUI scale 4), the lower inventory drag
-strip is omitted so every control stays on screen; JEI ghost dragging remains available there.
+**Output classification UI.** The compact 320×232 vanilla-grey editor has no drawn title. A
+persistent six-button selector sits left (top-centre Up; West/North/East; bottom-left Down,
+bottom-centre South), with selected outline and input/output markers showing every face state.
+Face enabled plus All on/off share one row; Accept input and Enable output share the next.
+Each ghost row has square `N` (match NBT/components), `D` (exact damage) and `W`/`B`
+(whitelist/blacklist) buttons on its left; active `N*`/`D*` and hover tooltips expose state.
+Two rows of nine ghost targets and one text field follow, without the removed title/passive
+labels. A two-line legend explains `space = AND`, `| = OR`, `! = exclude` and the term prefixes.
+Apply & save moves into the left column below the face buttons and serializes all six faces.
+
+The lower inventory is a real 36-slot `AbstractContainerMenu`, not a ghost copy: vanilla pickup,
+split, swap, drag and shift-transfer work normally. Carrying a real stack onto a ghost slot
+copies its prototype without consuming or moving the carried stack; right-click clears a ghost.
+The menu makes JEI's normal ingredient/bookmark overlay render beside the editor. JEI ghost
+dragging uses its typed handler as a compile-only optional bridge; without JEI the same editor
+still works from the real inventory. Each row independently toggles component and durability
+matching as specified above; count is ignored.
 
 **Rule semantics.** Whitelist rows and the text expression form a positive union; blacklist rows
 are global vetoes applied after the union. Empty rows and an empty text expression contribute
@@ -883,5 +890,7 @@ claim is made yet beyond the existing bounded-loop tests.
 **Verification.** Automated suite: 63 tests green, including search precedence/negation and
 output-only validation, ghost NBT/durability/blacklist semantics and JSON round-trip, per-face
 passive input refusal, multi-face independent output in one tick, legacy row migration and
-conservation checks. Live JEI drag, visual layout and new-face interaction still need maintainer
-client verification.
+conservation checks. Live client smoke test verified the bright untinted vanilla panel, JEI
+overlay visible, real inventory pickup returning the stack to its original slot, carried-stack
+copy into a ghost slot without consumption, and Apply & save's six-face success notice.
+Actual JEI drag gesture and full multi-scale interaction remain for maintainer verification.

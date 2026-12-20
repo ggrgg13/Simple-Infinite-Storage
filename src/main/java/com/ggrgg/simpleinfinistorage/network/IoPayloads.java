@@ -18,21 +18,6 @@ public final class IoPayloads {
         return ResourceLocation.fromNamespaceAndPath(SimpleInfiniteStorage.MODID, path);
     }
 
-    public record Open(long sessionId, String settingsJson) implements CustomPacketPayload {
-        public static final Type<Open> TYPE = new Type<>(id("io_open"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Open> CODEC = StreamCodec.of(
-                (buffer, value) -> {
-                    buffer.writeLong(value.sessionId());
-                    buffer.writeUtf(value.settingsJson(), SelectorNode.MAX_JSON_CHARS * 2 + 2048);
-                },
-                buffer -> new Open(buffer.readLong(), buffer.readUtf(SelectorNode.MAX_JSON_CHARS * 2 + 2048)));
-
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
-    }
-
     public record Save(long sessionId, String settingsJson) implements CustomPacketPayload {
         public static final Type<Save> TYPE = new Type<>(id("io_save"));
         public static final StreamCodec<RegistryFriendlyByteBuf, Save> CODEC = StreamCodec.of(

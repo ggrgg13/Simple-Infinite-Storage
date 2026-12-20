@@ -473,7 +473,8 @@ deletes the record. Automation-crafted copy bursts are covered in ENG-07.
 > **Current amendment (ADR-028):** the gateway now has six independent faces, passive input
 > with no speed limit, and per-face visual output classification (two ghost rows plus an
 > AE-style text expression). The older single-target/JSON-editor wording below is historical;
-> legacy rows are migrated. Automated coverage passes; live JEI drag and visual checks remain todo.
+> legacy rows are migrated. Automated coverage and a live smoke test (bright UI, JEI overlay,
+> real inventory pickup, ghost copy, six-face save notice) pass; actual JEI drag and full manual interaction remain todo.
 
 **Goal:** other mods can reliably use the storage without the main block ever being exposed.
 Only starts after the main block is verified. Uses the accepted semantics ADR-021 (input) and

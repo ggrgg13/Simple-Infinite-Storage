@@ -1,6 +1,7 @@
 package com.ggrgg.simpleinfinistorage.client;
 
 import com.ggrgg.simpleinfinistorage.SimpleInfiniteStorage;
+import com.ggrgg.simpleinfinistorage.io.IoMenu;
 import com.ggrgg.simpleinfinistorage.registry.ModMenus;
 
 import net.neoforged.api.distmarker.Dist;
@@ -17,5 +18,6 @@ public final class ClientModEvents {
     @SubscribeEvent
     public static void registerScreens(RegisterMenuScreensEvent event) {
         event.register(ModMenus.TERMINAL.get(), TerminalScreen::new);
+        event.register(ModMenus.IO_PORT.get(), IoScreen::new);
     }
 }
