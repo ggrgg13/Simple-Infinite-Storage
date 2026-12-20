@@ -175,4 +175,25 @@ class TerminalCraftingTest {
             return true;
         }));
     }
+
+    @Test
+    void dynamicRowMenusKeepCraftingResultAndPlayerIndicesConsistent(MinecraftServer server) throws Exception {
+        assertTrue(onServer(server, () -> {
+            FakePlayer player = freshPlayer(server);
+            for (int rows : new int[]{1, 4, 7, 9, 12}) {
+                TerminalMenu menu = new TerminalMenu(20 + rows, player.getInventory(), 77L, rows, 4);
+                int storageSlots = rows * 9;
+                assertEquals(rows, menu.rows());
+                assertEquals(storageSlots, menu.storageSlots());
+                assertEquals(storageSlots, menu.craftStart());
+                assertEquals(storageSlots + 9, menu.resultSlotIndex());
+                assertEquals(rows * 9 + 10 + 36, menu.slots.size());
+                // The result must recompute after the server rebuilt a smaller/larger viewport.
+                menu.craftingGrid().setItem(4, new ItemStack(Items.OAK_LOG));
+                assertTrue(menu.slots.get(menu.resultSlotIndex()).getItem().is(Items.OAK_PLANKS));
+                assertTrue(menu.getCarried().isEmpty());
+            }
+            return true;
+        }));
+    }
 }
