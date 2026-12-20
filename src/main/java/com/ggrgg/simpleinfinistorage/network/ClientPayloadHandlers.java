@@ -9,10 +9,6 @@ public final class ClientPayloadHandlers {
     private ClientPayloadHandlers() {
     }
 
-    public static void onOpen(TerminalPayloads.Open payload) {
-        Minecraft.getInstance().setScreen(new TerminalScreen(payload));
-    }
-
     public static void onPage(TerminalPayloads.Page payload) {
         if (Minecraft.getInstance().screen instanceof TerminalScreen screen) {
             screen.acceptPage(payload);

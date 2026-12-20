@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.ggrgg.simpleinfinistorage.SimpleInfiniteStorage;
-import com.ggrgg.simpleinfinistorage.storage.RecordId;
 
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -14,9 +13,11 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * Bounded terminal protocol. No payload ever carries the complete stored inventory: pages are at
- * most 45 rows, crafting grids nine references, and only the player's own 36 inventory slots are
- * echoed back for rendering.
+ * Bounded terminal side-channel for things vanilla container packets do not carry: paged display
+ * rows and their 64-bit amounts, search/sort intents, the ghost crafting grid and short notices.
+ * The screen and player inventory slots themselves travel through the normal menu protocol.
+ * No payload ever carries the complete stored inventory: pages are at most 45 rows and only the
+ * player's own inventory is synchronized by the menu.
  */
 public final class TerminalPayloads {
     private TerminalPayloads() {
@@ -24,25 +25,6 @@ public final class TerminalPayloads {
 
     private static ResourceLocation id(String path) {
         return ResourceLocation.fromNamespaceAndPath(SimpleInfiniteStorage.MODID, path);
-    }
-
-    public record Open(long sessionId, RecordId recordId, int state, int pageSize) implements CustomPacketPayload {
-        public static final Type<Open> TYPE = new Type<>(id("terminal_open"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Open> CODEC = StreamCodec.of(
-                (buffer, value) -> {
-                    buffer.writeLong(value.sessionId());
-                    buffer.writeLong(value.recordId().high());
-                    buffer.writeLong(value.recordId().low());
-                    buffer.writeVarInt(value.state());
-                    buffer.writeVarInt(value.pageSize());
-                },
-                buffer -> new Open(buffer.readLong(), new RecordId(buffer.readLong(), buffer.readLong()),
-                        buffer.readVarInt(), buffer.readVarInt()));
-
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
     }
 
     /** Client asks for one page. Search is truncated server-side; sort is an enum ordinal. */
@@ -80,20 +62,8 @@ public final class TerminalPayloads {
     }
 
     public record Page(long sessionId, int requestId, long viewVersion, int page, int totalPages, int totalMatched,
-                      int state, List<Row> rows, List<ItemStack> playerInventory) implements CustomPacketPayload {
+                      int state, List<Row> rows) implements CustomPacketPayload {
         public static final Type<Page> TYPE = new Type<>(id("terminal_page"));
-
-        private static List<ItemStack> readInventory(RegistryFriendlyByteBuf buffer) {
-            int size = buffer.readVarInt();
-            if (size < 0 || size > 64) {
-                throw new IllegalArgumentException("invalid player inventory snapshot size " + size);
-            }
-            List<ItemStack> result = new ArrayList<>(size);
-            for (int i = 0; i < size; i++) {
-                result.add(ItemStack.OPTIONAL_STREAM_CODEC.decode(buffer));
-            }
-            return result;
-        }
 
         public static final StreamCodec<RegistryFriendlyByteBuf, Page> CODEC = StreamCodec.of(
                 (buffer, value) -> {
@@ -107,10 +77,6 @@ public final class TerminalPayloads {
                     buffer.writeVarInt(value.rows().size());
                     for (Row row : value.rows()) {
                         Row.CODEC.encode(buffer, row);
-                    }
-                    buffer.writeVarInt(value.playerInventory().size());
-                    for (ItemStack stack : value.playerInventory()) {
-                        ItemStack.OPTIONAL_STREAM_CODEC.encode(buffer, stack);
                     }
                 },
                 buffer -> {
@@ -129,8 +95,7 @@ public final class TerminalPayloads {
                     for (int i = 0; i < count; i++) {
                         rows.add(Row.CODEC.decode(buffer));
                     }
-                    return new Page(sessionId, requestId, version, page, totalPages, totalMatched, state, rows,
-                            readInventory(buffer));
+                    return new Page(sessionId, requestId, version, page, totalPages, totalMatched, state, rows);
                 });
 
         @Override
@@ -139,33 +104,18 @@ public final class TerminalPayloads {
         }
     }
 
-    /** amount: 0 or negative = one stack, 1..Long.MAX_VALUE = exact cap, Long.MAX_VALUE = fill inventory. */
-    public record Take(long sessionId, long keyId, long amount) implements CustomPacketPayload {
-        public static final Type<Take> TYPE = new Type<>(id("terminal_take"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Take> CODEC = StreamCodec.of(
+    /**
+     * Client confirms it is displaying this page. Only then does the server commit the row-key
+     * routing used by vanilla slot clicks, so an in-flight click can never hit a newer page.
+     */
+    public record PageAck(long sessionId, int requestId) implements CustomPacketPayload {
+        public static final Type<PageAck> TYPE = new Type<>(id("terminal_page_ack"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, PageAck> CODEC = StreamCodec.of(
                 (buffer, value) -> {
                     buffer.writeLong(value.sessionId());
-                    buffer.writeLong(value.keyId());
-                    buffer.writeLong(value.amount());
+                    buffer.writeVarInt(value.requestId());
                 },
-                buffer -> new Take(buffer.readLong(), buffer.readLong(), buffer.readLong()));
-
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
-    }
-
-    /** mode 0 = whole stack, 1 = one item, 2 = all matching stacks in the player inventory. */
-    public record Deposit(long sessionId, int inventorySlot, int mode) implements CustomPacketPayload {
-        public static final Type<Deposit> TYPE = new Type<>(id("terminal_deposit"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Deposit> CODEC = StreamCodec.of(
-                (buffer, value) -> {
-                    buffer.writeLong(value.sessionId());
-                    buffer.writeVarInt(value.inventorySlot());
-                    buffer.writeVarInt(value.mode());
-                },
-                buffer -> new Deposit(buffer.readLong(), buffer.readVarInt(), buffer.readVarInt()));
+                buffer -> new PageAck(buffer.readLong(), buffer.readVarInt()));
 
         @Override
         public Type<? extends CustomPacketPayload> type() {
@@ -207,8 +157,12 @@ public final class TerminalPayloads {
         }
     }
 
-    public record Preview(long sessionId, long stamp, String status, ItemStack result, long craftable)
-            implements CustomPacketPayload {
+    /**
+     * Authoritative ghost grid and recipe preview. The nine-entry grid is echoed so the client
+     * never has to guess whether the server accepted a change while loading keys asynchronously.
+     */
+    public record Preview(long sessionId, long stamp, String status, ItemStack result, long craftable,
+                          List<ItemStack> ghost) implements CustomPacketPayload {
         public static final Type<Preview> TYPE = new Type<>(id("terminal_preview"));
         public static final StreamCodec<RegistryFriendlyByteBuf, Preview> CODEC = StreamCodec.of(
                 (buffer, value) -> {
@@ -217,9 +171,27 @@ public final class TerminalPayloads {
                     ByteBufCodecs.STRING_UTF8.encode(buffer, value.status());
                     ItemStack.OPTIONAL_STREAM_CODEC.encode(buffer, value.result());
                     buffer.writeLong(value.craftable());
+                    buffer.writeVarInt(value.ghost().size());
+                    for (ItemStack stack : value.ghost()) {
+                        ItemStack.OPTIONAL_STREAM_CODEC.encode(buffer, stack);
+                    }
                 },
-                buffer -> new Preview(buffer.readLong(), buffer.readLong(), ByteBufCodecs.STRING_UTF8.decode(buffer),
-                        ItemStack.OPTIONAL_STREAM_CODEC.decode(buffer), buffer.readLong()));
+                buffer -> {
+                    long sessionId = buffer.readLong();
+                    long stamp = buffer.readLong();
+                    String status = ByteBufCodecs.STRING_UTF8.decode(buffer);
+                    ItemStack result = ItemStack.OPTIONAL_STREAM_CODEC.decode(buffer);
+                    long craftable = buffer.readLong();
+                    int count = buffer.readVarInt();
+                    if (count < 0 || count > 9) {
+                        throw new IllegalArgumentException("invalid ghost grid size " + count);
+                    }
+                    List<ItemStack> ghost = new ArrayList<>(count);
+                    for (int i = 0; i < count; i++) {
+                        ghost.add(ItemStack.OPTIONAL_STREAM_CODEC.decode(buffer));
+                    }
+                    return new Preview(sessionId, stamp, status, result, craftable, ghost);
+                });
 
         @Override
         public Type<? extends CustomPacketPayload> type() {
@@ -256,17 +228,6 @@ public final class TerminalPayloads {
                     buffer.writeUtf(value.translationKey(), 128);
                 },
                 buffer -> new Notice(buffer.readLong(), buffer.readUtf(128)));
-
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
-    }
-
-    public record Close(long sessionId) implements CustomPacketPayload {
-        public static final Type<Close> TYPE = new Type<>(id("terminal_close"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Close> CODEC = StreamCodec.of(
-                (buffer, value) -> buffer.writeLong(value.sessionId()), buffer -> new Close(buffer.readLong()));
 
         @Override
         public Type<? extends CustomPacketPayload> type() {

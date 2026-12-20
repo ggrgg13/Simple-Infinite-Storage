@@ -101,6 +101,34 @@ read canonical keys in 128-key asynchronous chunks. Ghost crafting uses the live
 recipes needing a real catalyst in the grid are reported unsupported. Container remainders
 return to storage; results are delivered to the player inventory.
 
+Terminal controls (vanilla container screen, ADR-026):
+
+- Left-click a stored type with an empty hand to put up to one max stack on the cursor;
+  right-click to take half of the available stack, rounded up. Right-click again on storage
+  with that held stack to deposit one; left-click to deposit the whole held stack. Deposits
+  work on any storage cell including empty ones, so a freed final row can receive items.
+- Shift-left-click a stored type to move up to one stack directly into your inventory.
+  Shift-left-click a player inventory stack to deposit that stack.
+- Middle-click/pick-item over a stored type adds it to the ghost grid. Click a ghost cell to
+  clear it, or use "Clear grid". Left-click the preview result to craft once; shift-left-click
+  starts the bounded batch; right-click cancels it. Container results come back to storage and
+  products go to the player inventory.
+- The search box is focused on open. Right-click clears it; Enter releases focus. Sorting is
+  on the left rail (name, amount, item ID); clicking the active sort again reverses direction.
+  The rail's `<`/`>` buttons and the mouse wheel over the grid change pages.
+- Player inventory slots use vanilla pickup/split/swap/drop/drag. Number keys, Q and other
+  non-listed gestures on storage rows are intentionally ignored, matching AE2's network slots.
+
+## Recipe tags
+
+Every shaped recipe ingredient is a tag (ADR-025): `c:chests`,
+`c:player_workstations/crafting_tables`, `c:ingots/iron`, `c:dusts/redstone`, plus the owned
+tags `simple_infinite_storage:hoppers` (default: `minecraft:hopper`) and
+`simple_infinite_storage:storage_blocks` (default: our storage block). Add to the owned tags
+in a datapack or mod to use another mod's equivalent item; add to the conventional `c:` tags
+for chests, workstations, ingots or dust. The copy recipe is a special recipe and is not
+part of this tag list.
+
 ## Supported scale and known limits
 
 - Measured and supported in this baseline: one loaded record with 1,000,000 distinct 128-byte
@@ -112,3 +140,6 @@ return to storage; results are delivered to the player inventory.
 - Amounts per type are signed 64-bit; overflow refuses the excess, never wraps or deletes.
 - Third-party pipe/logistics compatibility and Linux real-jar execution remain unverified
   (Q-19). Vanilla hopper push and chest output are verified on the embedded server.
+- The terminal runs on a real vanilla menu; the main take/deposit/craft paths were exercised
+  in the graphical Prism client on Windows (2026-12). Mouse Wheelie is Fabric-only on its
+  pinned line; a native NeoForge slot-interaction mod has not yet been run against it (Q-20).

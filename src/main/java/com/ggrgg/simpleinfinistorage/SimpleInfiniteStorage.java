@@ -4,6 +4,7 @@ import com.ggrgg.simpleinfinistorage.config.ModConfig;
 import com.ggrgg.simpleinfinistorage.registry.ModBlockEntities;
 import com.ggrgg.simpleinfinistorage.registry.ModBlocks;
 import com.ggrgg.simpleinfinistorage.registry.ModComponents;
+import com.ggrgg.simpleinfinistorage.registry.ModMenus;
 import com.ggrgg.simpleinfinistorage.runtime.ModEvents;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.bus.api.IEventBus;
@@ -23,6 +24,7 @@ public class SimpleInfiniteStorage {
         ModBlocks.TABS.register(modEventBus);
         ModComponents.COMPONENTS.register(modEventBus);
         ModBlockEntities.BLOCK_ENTITIES.register(modEventBus);
+        ModMenus.MENUS.register(modEventBus);
         com.ggrgg.simpleinfinistorage.registry.ModRecipes.SERIALIZERS.register(modEventBus);
         modContainer.registerConfig(net.neoforged.fml.config.ModConfig.Type.COMMON, ModConfig.SPEC);
         modEventBus.addListener(com.ggrgg.simpleinfinistorage.datagen.DataGenerators::gather);

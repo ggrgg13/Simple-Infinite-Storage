@@ -675,3 +675,86 @@ ids removes a selector correctness hazard for negligible space.
 blocking disk on tick/open); unbounded queues (memory loss risk); deleting key rows eagerly
 (breaks durable exact-type selectors); relaxing SQLite synchronous in default mode (weaker
 power-loss claim than ADR-007 states).
+
+---
+
+## ADR-025 · Shaped recipes use item tags for every ingredient
+
+**Status:** Accepted (maintainer instruction, 2026-12; implemented in `ModRecipeProvider`)
+
+**Decision.** All shaped survival recipes are generated from item tags rather than hard-coded
+item ids. The storage block uses `c:chests` for its eight chests and
+`c:player_workstations/crafting_tables` for the centre; the I/O port uses `c:ingots/iron`,
+`c:dusts/redstone` and our `simple_infinite_storage:hoppers` tag; the Extender uses
+`c:ingots/iron` and our `simple_infinite_storage:storage_blocks` tag. Our two owned tags ship
+with the vanilla defaults (hopper; our storage block) so recipes work out of the box, and
+datapacks or mods can add members without replacing the recipes. The special storage-copy
+recipe is unchanged: it is a dynamic recipe over bound storage blocks, not a shaped recipe
+with replaceable ingredients.
+
+**Why.** Modded chests, workstations, ingots and dusts commonly join the NeoForge `c:` tags;
+hard-coded vanilla ids would silently exclude them. Owned tags cover the two categories with
+no established cross-mod tag so pack authors still have an extension point.
+
+**Rejected alternatives.** Keeping vanilla item ids (breaks the maintainer's requirement);
+making up `c:hoppers` without an ecosystem convention (would claim compatibility that most
+mods do not implement); rewriting recipes at runtime (datagen tags already resolve through
+the normal recipe manager and datapack reload).
+
+---
+
+## ADR-026 · Terminal is a real vanilla container menu with AE2-style storage clicks
+
+**Status:** Accepted (maintainer GUI feedback, 2026-12; implemented and live-verified on a
+Windows graphical client; third-party interaction-mod verification remains open)
+
+**Decision.** The terminal is an `AbstractContainerScreen` backed by a real
+`AbstractContainerMenu`. The menu holds 45 virtual storage rows plus 36 ordinary player
+inventory slots. Player slots, the carried stack, vanilla pickup/split/swap/drop/drag and
+third-party mods that hook container screens use the ordinary slot path. The server intercepts
+clicks on the virtual rows and applies the following AE2-aligned storage actions:
+
+| Input on a storage row | Action |
+|---|---|
+| Left-click, hand empty | Extract up to one max stack onto the cursor |
+| Right-click, hand empty | Extract half of the available stack (rounded up) onto the cursor |
+| Left-click holding a stack | Deposit the whole held stack into storage, on any storage cell including an empty one |
+| Right-click holding a stack | Deposit exactly one item |
+| Shift-left-click | Move up to one max stack directly into the player inventory |
+| Shift-right-click | Pick up one item onto a matching, non-full cursor stack |
+| Middle-click (pick-item) | Add the stored type to our ghost crafting grid |
+| Number keys, Q, double-click pickup-all, drag distribution | Not a storage action; same as AE2 ignoring them on network slots |
+| Shift-left-click a player inventory stack | Deposit that whole stack into storage |
+
+The client keeps only a bounded page. Display stacks and 64-bit amounts arrive in the paged
+side-channel; row-key routing is committed only after a `PageAck` confirms that page is on
+screen, so an in-flight vanilla click can never be resolved against a newer search/sort page.
+Ghost crafting uses the same authoritative preview that echoes the server's nine-cell grid.
+
+Presentation follows the maintainer's direction: the silhouette is terminal-like (narrow
+left control rail, title and search header, item grid, crafting bay below, player inventory at
+bottom), while colours and bevels are original artwork built from the vanilla container
+palette. Storage amounts are drawn on the icon as compact labels with no exact-amount tooltip
+line. The world is dimmed without menu blur because `AbstractContainerScreen` uses vanilla's
+transparent container background. Search is focused on open, retains a visible hint, clears on
+right-click and releases focus on Enter. Sorting uses rail buttons with an active direction
+arrow; paging uses rail buttons and mouse-wheel scrolling over the grid, with page status in
+the panel. The 1.21.1 AE2 source pinned in `REFERENCES.md` was read for semantics only; no code,
+text or art was copied.
+
+**Why.** A plain custom `Screen` reimplemented mouse handling and bypassed `Slot`/`Menu`, so
+vanilla gestures and mods such as Mouse Wheelie/Mouse Tweaks could not see or safely interact
+with it. A real menu fixes the contract rather than special-casing one mod. The acknowledge
+boundary and authoritative ghost echo close the stale-row and optimistic-UI races the old
+screen had.
+
+**Rejected alternatives.** Keeping custom click packets on a plain screen (incompatible with
+vanilla slot hooks); a server-driven cursor stack outside the menu (duplicates vanilla
+carried state); copying AE2's texture or widget code (violates ADR-020 and the maintainer
+asked for vanilla-style original art).
+
+**Open part.** Mouse Wheelie's current releases are Fabric-only (pinned evidence in
+`REFERENCES.md`), so they cannot load natively on this NeoForge 1.21.1 instance. Native
+container hooks are in place and the vanilla menu path is live-verified; a native NeoForge
+slot-interaction mod has not yet been run against the terminal. Block textures and final art
+direction are still for maintainer discussion; this ADR fixes the UI foundation only.

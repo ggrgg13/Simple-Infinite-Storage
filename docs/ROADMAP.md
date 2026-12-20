@@ -346,7 +346,7 @@ a crash never loses a committed reference. No arbitrary cap on how many blocks m
 crafting is correct and atomic. Depends on Phase 3. No automation capability is added here.
 
 ### GUI-01 · Menu, paged queries and server-authoritative intents — **M**
-- [ ] **Status** — todo
+- [ ] **Status** — todo (2026-12: real `AbstractContainerMenu` + `PageAck` routing and AE-style storage clicks implemented, ADR-026; live client verified take/deposit/craft/persistence. Still unverified as a complete acceptance gate: oversized/stale/race corpus, full/remote inventory boundaries and the complete manual checklist. Do not tick until those pass.)
 
 Implement the server menu and network protocol for the main block (and later Extenders): request
 a page by sort/search/cursor, receive only that page with exact 64-bit amounts and a view
@@ -361,7 +361,7 @@ requests, move-to/from-player including full inventories, no client mutation wit
 validation, and opening/using from far away and another dimension.
 
 ### GUI-02 · Client screen and item interactions — **M**
-- [ ] **Status** — todo
+- [ ] **Status** — todo (2026-12: original vanilla-palette container UI, focus/hint search, sort rail, page buttons+wheel, compact on-icon amounts, no blur; live Prism client pass plus geometry/format tests green. Still open: full manual checklist, third-party interaction mod runtime, final art review/discussion Q-21.)
 
 Build the terminal screen following the interaction and search patterns players know from AE2
 and Refined Storage — searchable, sortable, paged list with icons and exact amounts, familiar

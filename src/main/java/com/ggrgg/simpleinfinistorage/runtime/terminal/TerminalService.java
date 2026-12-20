@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
 
 import com.ggrgg.simpleinfinistorage.block.MainStorageBlockEntity;
@@ -31,6 +32,11 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.MenuProvider;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.level.Level;
@@ -110,6 +116,8 @@ public final class TerminalService implements StorageService.ServerTicker {
         CraftBatch craftBatch;
         boolean previewPending;
         int previewCooldown;
+        List<TerminalPayloads.Row> pendingRows = List.of();
+        int pendingRequestId = -1;
 
         Session(UUID playerId, long sessionId, BlockPos targetPos, String targetDimension, RecordId recordId) {
             this.playerId = playerId;
@@ -162,8 +170,21 @@ public final class TerminalService implements StorageService.ServerTicker {
         engine.retain(recordId);
         engine.loadRecord(recordId);
         sessions.put(player.getUUID(), session);
-        PacketDistributor.sendToPlayer(player, new TerminalPayloads.Open(sessionId, recordId,
-                engine.stateOf(recordId).ordinal(), PAGE_SIZE));
+        OptionalInt opened = player.openMenu(new MenuProvider() {
+            @Override
+            public Component getDisplayName() {
+                return Component.translatable("screen.simple_infinite_storage.terminal");
+            }
+
+            @Override
+            public AbstractContainerMenu createMenu(int containerId, Inventory inventory, Player ignored) {
+                return new TerminalMenu(containerId, inventory, sessionId);
+            }
+        }, buffer -> buffer.writeLong(sessionId));
+        if (opened.isEmpty()) {
+            sessions.remove(player.getUUID(), session);
+            engineRelease(recordId);
+        }
     }
 
     private void closeExisting(ServerPlayer player) {
@@ -283,8 +304,10 @@ public final class TerminalService implements StorageService.ServerTicker {
         session.lastSort = sort;
         session.lastAscending = payload.ascending();
         session.lastPage = page;
-        session.lastRequestId = Math.max(session.lastRequestId, payload.requestId());
-        startQuery(player, session, payload.requestId(), search, sort, payload.ascending(), page);
+        // Page ids are allocated only by the server so responses from internal refreshes and
+        // client queries share one monotonic sequence. The client's counter is advisory.
+        int requestId = ++session.lastRequestId;
+        startQuery(player, session, requestId, search, sort, payload.ascending(), page);
     }
 
     private void refresh(ServerPlayer player, Session session) {
@@ -453,16 +476,29 @@ public final class TerminalService implements StorageService.ServerTicker {
 
     private void sendPage(ServerPlayer player, Session session, int requestId, int state, int total, int totalPages,
                           int page, List<TerminalPayloads.Row> rows) {
-        List<ItemStack> inventory = new ArrayList<>(36);
-        for (int i = 0; i < 36; i++) {
-            inventory.add(player.getInventory().items.get(i).copy());
-        }
+        session.pendingRows = List.copyOf(rows);
+        session.pendingRequestId = requestId;
         PacketDistributor.sendToPlayer(player, new TerminalPayloads.Page(session.sessionId, requestId,
-                session.viewVersion, page, totalPages, total, state, rows, inventory));
+                session.viewVersion, page, totalPages, total, state, rows));
+    }
+
+    /**
+     * Commits the page's slot-to-key routing once the client confirms it is displaying that page.
+     * Client-to-server packets are ordered, so every click made against the previous page is
+     * handled before this acknowledgement and every later click sees the new routing.
+     */
+    public void handlePageAck(ServerPlayer player, TerminalPayloads.PageAck payload) {
+        Session session = valid(player, payload.sessionId());
+        if (session == null || payload.requestId() != session.pendingRequestId) {
+            return;
+        }
+        if (player.containerMenu instanceof TerminalMenu menu && menu.sessionId() == session.sessionId) {
+            menu.applyRows(session.pendingRows);
+        }
     }
 
     // ------------------------------------------------------------------
-    // Player transfers
+    // Vanilla-slot transfers with AE-style storage interactions
     // ------------------------------------------------------------------
 
     private static long capacityFor(ServerPlayer player, ItemStack unit) {
@@ -494,17 +530,53 @@ public final class TerminalService implements StorageService.ServerTicker {
         return units - remaining;
     }
 
-    public void handleTake(ServerPlayer player, TerminalPayloads.Take payload) {
-        Session session = valid(player, payload.sessionId());
+    /**
+     * Handles one vanilla slot click on a virtual storage row. The routing follows AE2's storage
+     * terminal actions, verified in the pinned reference source (MEStorageMenu.handleNetworkInteraction):
+     * left picks up a full stack or deposits the held stack; right picks up half a stack or
+     * deposits one item; shift-left moves one stack to the inventory; shift-right picks up one
+     * item onto the cursor; middle-click adds the type to our ghost crafting grid. Number-key
+     * swaps and Q drops are intentionally not storage actions, exactly as in AE2's terminal grid.
+     */
+    public void handleStorageClick(ServerPlayer player, TerminalMenu menu, int slotIndex, int button,
+                                   ClickType clickType) {
+        Session session = valid(player, menu.sessionId());
         StorageEngine engine = service.engine();
         if (session == null || engine == null) {
             return;
         }
+        StorageClickAction action = StorageClickAction.resolve(clickType, button, menu.getCarried().isEmpty());
         if (engine.stateOf(session.recordId) != StorageEngine.State.READY) {
             sendNotice(player, session, "terminal.not_ready");
             return;
         }
-        StorageEngine.TypeView view = engine.typeView(session.recordId, payload.keyId());
+        // Depositing never needs an existing stored row. In particular, after the last unit of
+        // a type is picked up its row becomes empty, and clicking that empty cell with a held
+        // stack must put the stack back into storage (AE2 allows placing carried items into any
+        // network slot, occupied or empty).
+        if (action == StorageClickAction.DEPOSIT_ALL || action == StorageClickAction.DEPOSIT_ONE) {
+            depositCarried(player, session, menu, engine,
+                    action == StorageClickAction.DEPOSIT_ONE ? 1L : menu.getCarried().getCount());
+            menu.broadcastChanges();
+            return;
+        }
+        if (clickType == ClickType.QUICK_CRAFT && !menu.getCarried().isEmpty()) {
+            // A click that the client classifies as a one-slot quick-craft drag (left or right)
+            // deposits through the same path; repeated storage cells on a drag never duplicate.
+            int dragType = AbstractContainerMenu.getQuickcraftType(button);
+            if (dragType == 0) {
+                depositCarried(player, session, menu, engine, menu.getCarried().getCount());
+            } else if (dragType == 1) {
+                depositCarried(player, session, menu, engine, 1L);
+            }
+            menu.broadcastChanges();
+            return;
+        }
+        long keyId = menu.rowKey(slotIndex);
+        if (keyId < 0L) {
+            return;
+        }
+        StorageEngine.TypeView view = engine.typeView(session.recordId, keyId);
         if (view == null) {
             sendNotice(player, session, "terminal.no_such_type");
             refresh(player, session);
@@ -521,118 +593,188 @@ public final class TerminalService implements StorageService.ServerTicker {
             sendNotice(player, session, "terminal.opaque_type");
             return;
         }
-        ItemStack unit = decoded.get();
-        unit.setCount(1);
-        int max = unit.getMaxStackSize();
-        long requested;
-        if (payload.amount() == Long.MAX_VALUE) {
-            requested = Long.MAX_VALUE;
-        } else if (payload.amount() <= 0L) {
-            requested = max;
-        } else {
-            requested = Math.min(payload.amount(), max);
+        ItemStack template = decoded.get();
+        template.setCount(1);
+        CanonicalKey key = new CanonicalKey(bytes, view.itemId());
+        switch (action) {
+            case ADD_GHOST -> addGhostFromStored(player, session, key);
+            case DEPOSIT_ALL -> depositCarried(player, session, menu, engine, menu.getCarried().getCount());
+            case DEPOSIT_ONE -> depositCarried(player, session, menu, engine, 1L);
+            case PICKUP_STACK -> extractToCarried(player, session, menu, engine, view, key, template,
+                    template.getMaxStackSize());
+            case PICKUP_HALF -> {
+                long available = Math.min((long) template.getMaxStackSize(), view.amount());
+                extractToCarried(player, session, menu, engine, view, key, template, (available + 1L) / 2L);
+            }
+            case MOVE_STACK_TO_PLAYER -> moveOneStackToPlayer(player, session, engine, view, key, template);
+            case PICKUP_ONE -> pickupOneToCarried(player, session, menu, engine, view, key, template);
+            case NONE -> {
+            }
         }
-        long capacity = capacityFor(player, unit);
-        long want = Math.min(requested, Math.min(view.amount(), capacity));
+        menu.broadcastChanges();
+    }
+
+    private void extractToCarried(ServerPlayer player, Session session, TerminalMenu menu, StorageEngine engine,
+                                  StorageEngine.TypeView view, CanonicalKey key, ItemStack template, long desired) {
+        long want = Math.min(desired, view.amount());
         if (want <= 0L) {
-            sendNotice(player, session, capacity == 0L ? "terminal.inventory_full" : "terminal.none_available");
+            sendNotice(player, session, "terminal.none_available");
             return;
         }
-        CanonicalKey key = new CanonicalKey(bytes, view.itemId());
         AmountResult extracted = engine.extract(session.recordId, key, want, false);
         if (!extracted.ok()) {
             sendNotice(player, session, "terminal.not_ready");
             return;
         }
-        long given = giveUnits(player, unit, extracted.amount());
-        if (given < extracted.amount()) {
-            engine.insert(session.recordId, key, extracted.amount() - given);
+        long got = extracted.amount();
+        if (got <= 0L) {
+            sendNotice(player, session, "terminal.none_available");
+            return;
+        }
+        ItemStack carried = menu.getCarried();
+        if (carried.isEmpty()) {
+            menu.setCarried(template.copyWithCount((int) got));
+        } else {
+            carried.grow((int) got);
         }
         session.viewVersion++;
         refresh(player, session);
-        if (given == 0L) {
+    }
+
+    private void pickupOneToCarried(ServerPlayer player, Session session, TerminalMenu menu, StorageEngine engine,
+                                    StorageEngine.TypeView view, CanonicalKey key, ItemStack template) {
+        ItemStack carried = menu.getCarried();
+        if (!carried.isEmpty()) {
+            if (!ItemStack.isSameItemSameComponents(carried, template)
+                    || carried.getCount() >= carried.getMaxStackSize()) {
+                return;
+            }
+        }
+        if (view.amount() <= 0L) {
+            return;
+        }
+        AmountResult extracted = engine.extract(session.recordId, key, 1L, false);
+        if (!extracted.ok() || extracted.amount() <= 0L) {
+            return;
+        }
+        if (carried.isEmpty()) {
+            menu.setCarried(template.copyWithCount(1));
+        } else {
+            carried.grow(1);
+        }
+        session.viewVersion++;
+        refresh(player, session);
+    }
+
+    private void moveOneStackToPlayer(ServerPlayer player, Session session, StorageEngine engine,
+                                      StorageEngine.TypeView view, CanonicalKey key, ItemStack template) {
+        long want = Math.min((long) template.getMaxStackSize(), view.amount());
+        if (want <= 0L) {
+            sendNotice(player, session, "terminal.none_available");
+            return;
+        }
+        AmountResult extracted = engine.extract(session.recordId, key, want, false);
+        if (!extracted.ok()) {
+            sendNotice(player, session, "terminal.not_ready");
+            return;
+        }
+        long got = extracted.amount();
+        if (got <= 0L) {
+            sendNotice(player, session, "terminal.none_available");
+            return;
+        }
+        long given = giveUnits(player, template.copy(), got);
+        if (given < got) {
+            // The cursor is not touched by shift-click; anything that did not fit goes back.
+            engine.insert(session.recordId, key, got - given);
+        }
+        if (given > 0L) {
+            session.viewVersion++;
+            refresh(player, session);
+        } else {
             sendNotice(player, session, "terminal.inventory_full");
         }
     }
 
-    public void handleDeposit(ServerPlayer player, TerminalPayloads.Deposit payload) {
-        Session session = valid(player, payload.sessionId());
-        StorageEngine engine = service.engine();
-        if (session == null || engine == null) {
+    private void depositCarried(ServerPlayer player, Session session, TerminalMenu menu, StorageEngine engine,
+                                long requested) {
+        ItemStack carried = menu.getCarried();
+        if (carried.isEmpty()) {
             return;
+        }
+        long want = Math.min(requested, carried.getCount());
+        if (want <= 0L) {
+            return;
+        }
+        CanonicalKey held = ItemKeyCodec.encode(carried, server.registryAccess());
+        AmountResult inserted = engine.insert(session.recordId, held, want);
+        if (inserted.ok() && inserted.accepted() > 0L) {
+            carried.shrink((int) inserted.accepted());
+            if (carried.isEmpty()) {
+                menu.setCarried(ItemStack.EMPTY);
+            }
+            session.viewVersion++;
+            refresh(player, session);
+        } else {
+            reportInsertFailure(player, session, inserted);
+        }
+    }
+
+    /**
+     * Shift-click from a player inventory slot. Returns how many units the engine accepted; the
+     * caller shrinks the real slot stack by that amount.
+     */
+    public long depositFromPlayerSlot(ServerPlayer player, long sessionId, ItemStack stack) {
+        Session session = valid(player, sessionId);
+        StorageEngine engine = service.engine();
+        if (session == null || engine == null || stack.isEmpty()) {
+            return 0L;
         }
         if (engine.stateOf(session.recordId) != StorageEngine.State.READY) {
             sendNotice(player, session, "terminal.not_ready");
-            return;
-        }
-        if (payload.inventorySlot() < 0 || payload.inventorySlot() >= 36) {
-            return;
-        }
-        ItemStack clicked = player.getInventory().items.get(payload.inventorySlot());
-        if (clicked.isEmpty()) {
-            return;
-        }
-        int mode = payload.mode();
-        if (mode < 0 || mode > 2) {
-            return;
-        }
-        CanonicalKey key = ItemKeyCodec.encode(clicked, server.registryAccess());
-        boolean changed = false;
-        if (mode == 2) {
-            for (int i = 0; i < 36; i++) {
-                ItemStack stack = player.getInventory().items.get(i);
-                if (stack.isEmpty() || !ItemStack.isSameItemSameComponents(clicked, stack)) {
-                    continue;
-                }
-                long before = stack.getCount();
-                long accepted = depositFromStack(engine, session, key, stack, before);
-                if (accepted > 0L) {
-                    changed = true;
-                }
-                if (accepted < before) {
-                    break;
-                }
-            }
-        } else {
-            long requested = mode == 1 ? 1L : clicked.getCount();
-            int before = clicked.getCount();
-            depositFromStack(engine, session, key, clicked, requested);
-            changed = clicked.getCount() != before;
-        }
-        player.getInventory().setChanged();
-        if (changed) {
-            session.viewVersion++;
-        }
-        refresh(player, session);
-    }
-
-    private long depositFromStack(StorageEngine engine, Session session, CanonicalKey key, ItemStack stack, long requested) {
-        long want = Math.min(requested, stack.getCount());
-        if (want <= 0L) {
             return 0L;
         }
-        AmountResult inserted = engine.insert(session.recordId, key, want);
-        if (inserted.ok() && inserted.accepted() > 0L) {
-            stack.shrink((int) inserted.accepted());
-            return inserted.accepted();
+        CanonicalKey key = ItemKeyCodec.encode(stack, server.registryAccess());
+        AmountResult inserted = engine.insert(session.recordId, key, stack.getCount());
+        long accepted = inserted.ok() ? inserted.accepted() : 0L;
+        if (accepted > 0L) {
+            session.viewVersion++;
+            refresh(player, session);
+        } else {
+            reportInsertFailure(player, session, inserted);
         }
+        return accepted;
+    }
+
+    private void reportInsertFailure(ServerPlayer player, Session session, AmountResult inserted) {
         if (inserted.status() == OperationStatus.NOT_READY) {
-            ServerPlayer player = server.getPlayerList().getPlayer(session.playerId);
-            if (player != null) {
-                sendNotice(player, session, "terminal.loading");
-            }
+            sendNotice(player, session, "terminal.loading");
         } else if (inserted.status() == OperationStatus.BACKPRESSURE) {
-            ServerPlayer player = server.getPlayerList().getPlayer(session.playerId);
-            if (player != null) {
-                sendNotice(player, session, "terminal.busy");
-            }
+            sendNotice(player, session, "terminal.busy");
         }
-        return 0L;
     }
 
     // ------------------------------------------------------------------
     // Ghost crafting
     // ------------------------------------------------------------------
+
+    /** Middle-click on a stored type places one ghost unit in the first free crafting cell. */
+    private void addGhostFromStored(ServerPlayer player, Session session, CanonicalKey key) {
+        int free = -1;
+        for (int i = 0; i < 9; i++) {
+            if (session.ghost[i] == null) {
+                free = i;
+                break;
+            }
+        }
+        if (free < 0) {
+            sendNotice(player, session, "terminal.grid_full");
+            return;
+        }
+        session.ghost[free] = key;
+        cancelBatch(player, session, "ghost_changed", true);
+        recomputePreview(player, session, true);
+    }
 
     public void handleGhost(ServerPlayer player, TerminalPayloads.Ghost payload) {
         Session session = valid(player, payload.sessionId());
@@ -700,8 +842,17 @@ public final class TerminalService implements StorageService.ServerTicker {
             session.lastPreviewStamp++;
             ItemStack result = evaluation.ok() ? evaluation.plan().result() : ItemStack.EMPTY;
             long craftable = evaluation.ok() ? evaluation.plan().craftable() : 0L;
+            List<ItemStack> ghostView = new ArrayList<>(9);
+            for (CanonicalKey key : session.ghost) {
+                if (key == null) {
+                    ghostView.add(ItemStack.EMPTY);
+                } else {
+                    ghostView.add(ItemKeyCodec.decode(key.bytesUnsafe(), server.registryAccess())
+                            .map(stack -> stack.copyWithCount(1)).orElse(ItemStack.EMPTY));
+                }
+            }
             PacketDistributor.sendToPlayer(player, new TerminalPayloads.Preview(session.sessionId,
-                    session.lastPreviewStamp, evaluation.status(), result, craftable));
+                    session.lastPreviewStamp, evaluation.status(), result, craftable, ghostView));
         }
     }
 

@@ -13,11 +13,13 @@ limits, measurements, plans and the history of decisions.
 **Implemented, under verification and hardening (2026-12).** The NeoForge 1.21.1 project,
 storage engine, main block terminal and ghost crafting protocol, commands/copying, I/O port
 with built-in selectors, and Extender structure logic exist under `src/`. Unit and
-embedded-server integration tests pass; the release jar bundles SQLite and started a real
-installed NeoForge server on Windows. Twenty-one of 42 roadmap items are checked; unchecked items
-are not claimed delivered. New engineering gaps are Q-18 (measured directory memory above the
-planning target) and Q-19 (Linux real-jar run, live client checklist, real pipe mod) in
-[`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md). Start reading progress and acceptance evidence in
+embedded-server integration tests pass (52 tests); the release jar bundles SQLite, started a
+real installed NeoForge server on Windows, and the rebuilt terminal was exercised in the
+graphical Prism client (ADR-026). Shaped recipes are tag-driven (ADR-025). Twenty-one of 42
+roadmap items are checked; unchecked items are not claimed delivered. Open items in
+[`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md) include Q-18 (measured directory memory above the
+planning target), Q-19 (Linux/WSL real-jar run and real pipe mod), Q-20 (third-party
+slot-interaction mod runtime) and Q-21 (block/terminal art direction). Start reading progress and acceptance evidence in
 [`ROADMAP.md`](ROADMAP.md), then measured results in [`PERFORMANCE.md`](PERFORMANCE.md).
 
 ## Contents
@@ -29,7 +31,7 @@ planning target) and Q-19 (Linux real-jar run, live client checklist, real pipe 
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Proposed system shape: main storage block, the dedicated I/O block, Extender structures, data model, persistence and failure behaviour, crafting and record lifecycle | Before designing or reviewing any part of the mod |
 | [`STORAGE-ENGINE.md`](STORAGE-ENGINE.md) | Proposed logical database tables, key dictionary, entries, compact in-memory directory, selector access paths, rapid crafting/placing analysis and deletion/garbage collection | Before designing storage, persistence, I/O selectors or benchmarking scale |
 | [`PERFORMANCE.md`](PERFORMANCE.md) | Scaling axes, expected cost of each path, memory model, chunk-ban reasoning and measured engine results with budgets/limits | Before adding a hot path or claiming a performance property |
-| [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md) | Resolved planning-question index plus newly discovered open engineering gaps Q-18/Q-19 | Before reopening a design choice or claiming the memory/verification gaps are closed |
+| [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md) | Resolved planning-question index plus newly discovered open engineering gaps Q-18 to Q-21 | Before reopening a design choice or claiming the memory/verification/art gaps are closed |
 | [`REFERENCES.md`](REFERENCES.md) | Upstream mods cloned for study, pinned commits, verified source findings, and what we borrow or deliberately reject | Before citing AE2/RS behaviour or reopening the persistence design |
 | [`OPERATIONS.md`](OPERATIONS.md) | Administrator facts: config defaults, database backup/restore, commands/permissions, I/O selector schema, tick budgets, supported scale and known limits | Before operating, backing up or auditing a save |
 | [`../AGENTS.md`](../AGENTS.md) | Conventions for contributors and agents: how to communicate with the maintainer, evidence rules, requirements and documentation duties | Before touching anything |

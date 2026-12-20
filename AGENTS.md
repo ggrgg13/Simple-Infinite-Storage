@@ -62,10 +62,14 @@ commit generated output, dev runs, database files or a broken build. Do not push
 
 The storage engine, main block terminal/crafting, administration commands and copying recipe,
 I/O port with built-in selectors, and Extender structure logic are implemented. The JUnit and
-embedded-server integration suite is green. Remaining work is mainly verification breadth,
-observability/failure UX, documentation rehearsal, and the open engineering gaps tracked in
-`docs/OPEN-QUESTIONS.md` (directory memory target, Linux real-jar run, live client checklist,
-third-party pipe compatibility). Do not treat unchecked roadmap items as delivered.
+embedded-server integration suite is green (52 tests). The terminal now uses a vanilla
+container menu and original vanilla-palette UI (ADR-026), and all shaped recipes are tag-driven
+(ADR-025). A live Windows graphical client pass through the Prism `link test` instance
+exercised take/deposit, vanilla player-slot pickup, search/focus, ghost preview and one craft;
+that pass does not close the wider manual checklist. Remaining work includes verification
+breadth, third-party interaction-mod and pipe compatibility, Linux/WSL real-jar execution,
+the I/O settings restyle and block-art discussion, plus Q-18/Q-20/Q-21 in
+`docs/OPEN-QUESTIONS.md`. Do not treat unchecked roadmap items as delivered.
 
 Build/test through `mc_gradle`/the committed wrapper — never a system Gradle. `build` also runs
 tests; `runData` regenerates `src/generated/resources`; `engineBench` runs the standalone

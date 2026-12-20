@@ -138,6 +138,39 @@ Paths are relative to `_references/refinedstorage2/` at the pinned commit.
 | Keyed storage decoupled from a readable external inventory (both, after the second review) | AE2's `GenericStackItemStorage` readable adapter over generic storage; our automation surface is insert-only input plus selector-driven output (ADR-022) |
 | Storage records identified independently of their holder (RS's UUID repository, AE2's cells) | Global/shared storage repository across unrelated saves |
 
+### Interaction semantics and client-mod hooks (read, not copied)
+
+The maintainer asked for AE2/Refined Storage-like interaction that also survives mods which
+change inventory gestures. These sources were read for behaviour and hook contracts only.
+
+- **AE2 `MEStorageMenu.handleNetworkInteraction`** (pinned clone above, around lines 438–547)
+  is the source of the click matrix in ADR-026: left click picks up a max stack or deposits
+  all held items; right click picks up half of what is available or deposits one; shift-left
+  moves one stack to the player inventory; shift-right picks up one onto the cursor; empty
+  virtual slots still accept carried items; creative pick-item duplicates; number keys, Q and
+  other actions are not handled on storage entries. `MEStorageScreen.mouseClicked`/
+  `mouseScrolled`/`keyPressed` supplied the search right-click-clear, Enter-unfocus and
+  sorted/scroll patterns. The implementation is ours, written from these observed rules.
+- **Mouse Wheelie** — <https://github.com/Siphalor/mouse-wheelie>, cloned outside the repo at
+  `_references/mouse-wheelie`; default branch commit `1e0e7786c80ec0392ca5774ba1085859283480f8`
+  (2026-12-12) plus tag `1.16.4` (`a8252982f6464b1f7f269c1522dbbc0e9647576c`). Tag 1.16.4 is
+  the 1.21–1.21.1 multi-version source line (preprocessed branches). Its
+  `MixinAbstractContainerScreen` targets `AbstractContainerScreen`, its `menu`, `Slot`
+  positions and `slotClicked`, and routes mouse gestures through those. Modrinth's project
+  API (`https://api.modrinth.com/v2/project/mouse-wheelie/version`) returned only `fabric`
+  as the loader for its current releases, including `1.16.4+mc1.21.1`. It is therefore not a
+  native NeoForge 1.21.1 runtime test candidate without an additional compatibility layer.
+- **Mouse Tweaks (NeoForge 1.21/1.21.1, 2.26.1)** — source jar
+  `MouseTweaks-neoforge-mc1.21-2.26.1-src.jar` from Modrinth project `mouse-tweaks`, read
+  under `_references/mouse-tweaks-src`. `GuiContainerHandler` takes slots from
+  `screen.getMenu().slots`, finds them through `AbstractContainerScreen`, and invokes
+  `slotClicked` with vanilla pickup/quick-move click types. This is the native-NeoForge
+  analogue used to judge the hook contract; it has not been run against our terminal yet.
+
+Consequence: the terminal must expose a genuine vanilla menu and slots (ADR-026), not a
+parallel gesture implementation on a plain screen. Actual third-party runtime compatibility
+remains an open verification item.
+
 ## Open verification items
 
 - NeoForge 1.21.1 capability registration details and the exact item-handler contract text

@@ -12,8 +12,6 @@ public final class ModNetwork {
 
     public static void register(RegisterPayloadHandlersEvent event) {
         PayloadRegistrar registrar = event.registrar("1");
-        registrar.playToClient(TerminalPayloads.Open.TYPE, TerminalPayloads.Open.CODEC,
-                (payload, context) -> context.enqueueWork(() -> ClientPayloadHandlers.onOpen(payload)));
         registrar.playToClient(TerminalPayloads.Page.TYPE, TerminalPayloads.Page.CODEC,
                 (payload, context) -> context.enqueueWork(() -> ClientPayloadHandlers.onPage(payload)));
         registrar.playToClient(TerminalPayloads.Preview.TYPE, TerminalPayloads.Preview.CODEC,
@@ -34,18 +32,11 @@ public final class ModNetwork {
                         service.terminal().handleQuery(player, payload);
                     }
                 }, context.player())));
-        registrar.playToServer(TerminalPayloads.Take.TYPE, TerminalPayloads.Take.CODEC,
+        registrar.playToServer(TerminalPayloads.PageAck.TYPE, TerminalPayloads.PageAck.CODEC,
                 (payload, context) -> context.enqueueWork(() -> withService(player -> {
                     StorageService service = StorageService.current();
                     if (service != null && service.available()) {
-                        service.terminal().handleTake(player, payload);
-                    }
-                }, context.player())));
-        registrar.playToServer(TerminalPayloads.Deposit.TYPE, TerminalPayloads.Deposit.CODEC,
-                (payload, context) -> context.enqueueWork(() -> withService(player -> {
-                    StorageService service = StorageService.current();
-                    if (service != null && service.available()) {
-                        service.terminal().handleDeposit(player, payload);
+                        service.terminal().handlePageAck(player, payload);
                     }
                 }, context.player())));
         registrar.playToServer(TerminalPayloads.Ghost.TYPE, TerminalPayloads.Ghost.CODEC,
@@ -60,13 +51,6 @@ public final class ModNetwork {
                     StorageService service = StorageService.current();
                     if (service != null && service.available()) {
                         service.terminal().handleCraft(player, payload);
-                    }
-                }, context.player())));
-        registrar.playToServer(TerminalPayloads.Close.TYPE, TerminalPayloads.Close.CODEC,
-                (payload, context) -> context.enqueueWork(() -> withService(player -> {
-                    StorageService service = StorageService.current();
-                    if (service != null && service.available()) {
-                        service.terminal().handleClose(player, payload.sessionId());
                     }
                 }, context.player())));
         registrar.playToServer(IoPayloads.Save.TYPE, IoPayloads.Save.CODEC,

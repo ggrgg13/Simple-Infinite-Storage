@@ -324,19 +324,31 @@ the survival copy route.
 
 ### Terminal
 
-The menu is a window, not a mirror. Open, scroll, search and sort are queries for a bounded
-page; the client renders only that page. Sorting and filtering run server-side; the client
-never receives the full type list. Amounts travel and are formatted as exact 64-bit values.
-Player actions are intents executed on the server ("move up to this many of this type",
-"take this craft result this many times"); replies carry only affected rows and changed player
-slots, tied to a view version so a stale client cannot apply deltas to wrong rows.
+The menu is a window, not a mirror. The terminal is a genuine vanilla `AbstractContainerMenu`
+and `AbstractContainerScreen` (ADR-026): 45 virtual storage rows plus the player's ordinary
+inventory slots. Opening, paging, searching and sorting use a bounded page; the client renders
+only that page and never receives the full type list. Sorting and filtering run server-side.
+Amounts travel as 64-bit values and are drawn as compact labels on item icons. Row-to-key
+click routing is committed only after the client acknowledges the displayed page, so a click
+already in flight is handled against the page the player actually saw.
+
+Player inventory slots use vanilla container behaviour. Clicks on storage rows are intercepted
+server-side and use AE2-aligned storage actions (take a stack, take half, deposit all, deposit
+one, shift-move one stack, shift-pick one) executed by the storage engine; held-stack deposits
+work on any storage cell, including cells with no current row. Middle-click/pick-item adds a
+stored type to the ghost grid. This is why the screen extends the real container contract
+rather than reimplementing gestures on a plain `Screen`: it preserves vanilla gestures and
+gives interaction mods real menu slots to hook. Mouse Wheelie is Fabric-only at the pinned
+release; native third-party compatibility is still open (Q-20).
 
 **Interaction, search and layout follow the patterns players know from AE2 and Refined
-Storage** — a searchable item grid/terminal, mouse gestures for take/put, amount previews,
-crafting in the terminal. We study their *behaviour* for familiarity; the implementation, art,
-text, icons and exact layout are original (ADR-020). This is a design reference, not a licence
-to copy assets or code. Practical details (default sort, amount formatting, tabs versus toggle)
-are for the UI milestone.
+Storage** — a searchable item grid, familiar take/put gestures, amounts on the icons, ghost
+crafting in the same window. The terminal's silhouette is a narrow left control rail beside a
+light container with a search header, item grid and lower crafting bay. Colours, bevels, icons
+and composition are original, built from the vanilla container palette; no upstream code,
+text, icons or textures are copied (ADR-020, ADR-026). The maintainer asked for an AE-like
+shape with vanilla chest-UI colours and a plain wooden block-art direction; final block and
+screen art is still a discussion item (Q-21).
 
 ### No distance gate (accepted, ADR-019)
 
