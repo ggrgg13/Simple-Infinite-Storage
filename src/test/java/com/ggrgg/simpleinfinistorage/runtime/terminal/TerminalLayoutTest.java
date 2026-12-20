@@ -56,6 +56,22 @@ class TerminalLayoutTest {
     }
 
     @Test
+    void craftingActionsAreSquareAndSitBesideTheResult() {
+        for (int rows = TerminalLayout.MIN_ROWS; rows <= TerminalLayout.MAX_ROWS; rows++) {
+            TerminalLayout layout = new TerminalLayout(800, 800, rows);
+            int actionY = layout.top() + TerminalLayout.CRAFT_ACTION_Y + rows * TerminalLayout.CELL;
+            int clearX = layout.left() + TerminalLayout.CRAFT_CLEAR_X;
+            int refillX = layout.left() + TerminalLayout.CRAFT_REFILL_X;
+            assertEquals(20, TerminalLayout.CRAFT_ACTION_SIZE);
+            assertTrue(clearX >= layout.resultX() + TerminalLayout.CELL);
+            assertTrue(refillX + TerminalLayout.CRAFT_ACTION_SIZE <= layout.left() + TerminalLayout.WIDTH);
+            assertEquals(TerminalLayout.CRAFT_ACTION_GAP, refillX - clearX - TerminalLayout.CRAFT_ACTION_SIZE);
+            assertTrue(actionY >= layout.resultY() - 1 && actionY + TerminalLayout.CRAFT_ACTION_SIZE
+                    <= layout.craftY(8) + TerminalLayout.CELL, "actions stay in the crafting bay, clear of inventory");
+        }
+    }
+
+    @Test
     void scrollbarAndWheelMoveWholeVisualRows() {
         assertEquals(12, TerminalLayout.totalVisualRows(100));
         assertEquals(5, TerminalLayout.maxFirstRow(100, 7));

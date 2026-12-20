@@ -128,17 +128,16 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
                 setFocused(null);
             }
         });
-        autoRefillButton = railButton(left, top, 4, "R", "terminal.autorefill.tooltip", b -> {
+        autoRefillButton = squareCraftButton("R", TerminalLayout.CRAFT_REFILL_X, "terminal.autorefill.tooltip", b -> {
             autoRefill = !autoRefill;
             savePrefs();
             updateToggleButtons();
         });
-        clearCraftButton = Button.builder(Component.translatable("terminal.clear_grid"), button -> {
+        clearCraftButton = squareCraftButton("C", TerminalLayout.CRAFT_CLEAR_X, "terminal.clear_grid", button -> {
             if (minecraft != null && minecraft.gameMode != null) {
                 minecraft.gameMode.handleInventoryButtonClick(menu.containerId, TerminalMenu.BUTTON_CLEAR_CRAFTING);
             }
-        }).bounds(left + 144, top + 42 + layout.rows() * TerminalLayout.CELL, 64, 20).build();
-        addRenderableWidget(clearCraftButton);
+        });
 
         updateSortButtons();
         updateToggleButtons();
@@ -156,6 +155,15 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
         Button button = Button.builder(Component.literal(label), onPress).bounds(left + TerminalLayout.RAIL_BUTTON_X,
                 top + TerminalLayout.RAIL_FIRST_BUTTON_Y + railSlot * TerminalLayout.RAIL_BUTTON_STEP,
                 TerminalLayout.RAIL_BUTTON_WIDTH, TerminalLayout.RAIL_BUTTON_HEIGHT).build();
+        button.setTooltip(Tooltip.create(Component.translatable(tooltipKey)));
+        addRenderableWidget(button);
+        return button;
+    }
+
+    private Button squareCraftButton(String label, int x, String tooltipKey, Button.OnPress onPress) {
+        Button button = Button.builder(Component.literal(label), onPress).bounds(leftPos + x,
+                topPos + TerminalLayout.CRAFT_ACTION_Y + layout.rows() * TerminalLayout.CELL,
+                TerminalLayout.CRAFT_ACTION_SIZE, TerminalLayout.CRAFT_ACTION_SIZE).build();
         button.setTooltip(Tooltip.create(Component.translatable(tooltipKey)));
         addRenderableWidget(button);
         return button;
@@ -200,7 +208,7 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
                 Component.translatable(autoFocus ? "io.on" : "io.off"))));
         autoRefillButton.setTooltip(Tooltip.create(Component.translatable("terminal.autorefill.tooltip",
                 Component.translatable(autoRefill ? "io.on" : "io.off"))));
-        // Active toggles get a subtle vanilla pressed-label cue without widening the rail.
+        // Active toggles get a subtle vanilla pressed-label cue; labels stay square-safe.
         autoFocusButton.setMessage(Component.literal(autoFocus ? "F*" : "F"));
         autoRefillButton.setMessage(Component.literal(autoRefill ? "R*" : "R"));
     }

@@ -1,13 +1,20 @@
 package com.ggrgg.simpleinfinistorage.item;
 
+import java.util.List;
+
 import com.ggrgg.simpleinfinistorage.SimpleInfiniteStorage;
 import com.ggrgg.simpleinfinistorage.registry.ModComponents;
 import com.ggrgg.simpleinfinistorage.storage.RecordId;
 import com.ggrgg.simpleinfinistorage.runtime.StorageService;
 
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.block.Block;
 
@@ -19,6 +26,16 @@ import net.minecraft.world.level.block.Block;
 public final class StorageBlockItem extends BlockItem {
     public StorageBlockItem(Block block, Properties properties) {
         super(block, properties);
+    }
+
+    @Override
+    public void appendHoverText(ItemStack stack, Item.TooltipContext context, List<Component> tooltip,
+            TooltipFlag flag) {
+        super.appendHoverText(stack, context, tooltip, flag);
+        // Show the registry id, not a bound record id: every variant (fresh, bound or copied)
+        // keeps the same item id, which is what commands and recipe viewers resolve.
+        tooltip.add(Component.literal(BuiltInRegistries.ITEM.getKey(this).toString())
+                .withStyle(ChatFormatting.DARK_GRAY));
     }
 
     @Override

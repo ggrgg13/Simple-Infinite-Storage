@@ -103,11 +103,12 @@ return to storage; results are delivered to the player inventory.
 
 Terminal controls (vanilla container screen, ADR-026):
 
-> **Superseded in part by ADR-027 (current build):** storage is now a fixed seven-row
-> viewport navigated by mouse wheel or the draggable scrollbar (no pages); crafting is a real
-> vanilla 3×3 grid/result (no ghost hints or craftable caption). Rail `C` returns grid items
-> to storage; closing does the same, then falls back to player inventory/drop. The older
-> paging/ghost details below are kept only as history.
+> **Superseded in part by ADR-027 (current build):** storage is now a responsive 1–12-row
+> viewport navigated by whole rows with the mouse wheel over the scrollbar or the draggable
+> scrollbar (no pages); crafting is a real vanilla 3×3 grid/result (no ghost hints or craftable
+> caption). Square `C` and `R` buttons beside the result clear the grid and toggle crafting
+> auto-refill; closing returns grid items to storage, then falls back to player
+> inventory/drop. The older paging/ghost details below are kept only as history.
 
 - Left-click a stored type with an empty hand to put up to one max stack on the cursor;
   right-click to take half of the available stack, rounded up. Right-click again on storage

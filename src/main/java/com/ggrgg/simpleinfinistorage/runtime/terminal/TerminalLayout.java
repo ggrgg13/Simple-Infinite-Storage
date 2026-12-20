@@ -23,6 +23,12 @@ public final class TerminalLayout {
     public static final int STORAGE_ORIGIN_Y = 23;
     public static final int CRAFT_ORIGIN_X = 39;
     public static final int RESULT_ORIGIN_X = 120;
+    /** Crafting-bay actions are square vanilla buttons right-aligned beside the result slot. */
+    public static final int CRAFT_ACTION_SIZE = 20;
+    public static final int CRAFT_ACTION_GAP = 4;
+    public static final int CRAFT_CLEAR_X = 164;
+    public static final int CRAFT_REFILL_X = CRAFT_CLEAR_X + CRAFT_ACTION_SIZE + CRAFT_ACTION_GAP;
+    public static final int CRAFT_ACTION_Y = 42;
     public static final int PLAYER_ORIGIN_X = 39;
     public static final int SEARCH_X = 38;
     public static final int SEARCH_Y = 4;

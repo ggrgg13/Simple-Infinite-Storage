@@ -813,3 +813,19 @@ mode/direction are stored per main storage block entity. Search input intercepts
 except Escape while focused, releases focus on outside click and Enter. Sort tooltips were
 shortened. Auto-test suite at this amendment: 53 green; the new interactive combinations still
 need maintainer client verification.
+
+### ADR-027 amendment — crafting controls beside the result and storage item id tooltip
+
+The `R` crafting auto-refill toggle left the left rail and now sits in the crafting bay beside the
+grid-clear action. Both actions are square 20×20 vanilla buttons in a right-aligned row to the
+right of the result slot: `C` clears the real grid, `R` toggles auto-refill (`R*` while active),
+and each has a localized tooltip. The left rail keeps the three sort buttons and `F`. Button
+positions move with the dynamic row count just like the crafting slots.
+
+The Infinite Storage Block item appends its registry id `simple_infinite_storage:storage_block`
+as a dark-grey tooltip line for every variant, including bound and copied stacks. This is the
+item id used by commands and recipe viewers, not the storage record id.
+
+Automated verification at this amendment: 56 tests green, including item tooltip id coverage
+and square-action geometry across rows 1–12. Live visual confirmation is still with the
+maintainer.
