@@ -1106,3 +1106,75 @@ in the lower-right column, including the frequency tooltip, below the unchanged 
 Typing replacement values in that live window was not independently exercised in this pass;
 the parsing/filter path is implemented in the screen and the saved value/runtime paths are
 covered by the tests above.
+
+## ADR-032 · Optional JEI crafting recipe transfer with bounded, on-demand storage supply
+
+**Status:** Accepted and implemented (maintainer request, 2026-12). Extends ADR-027's real
+crafting terminal and ADR-020's optional compile-only JEI bridge. Does not bundle JEI or make it
+a hard runtime dependency of the mod.
+
+**Dedicated server environment.** JEI is not purely decorative for this integration: the
+`link-test` dedicated server now has `jei-1.21.1-neoforge-19.76.1.484.jar` and its
+`mezz_config-1.21.1-neoforge-0.7.3-standalone.jar` dependency alongside the earlier AE2 and
+GuideME network-channel alignment. The restarted server log lists `Just Enough Items
+19.76.1.484 (jei)`, loads `Simple Infinite Storage 0.1.0`, starts the engine and accepts the
+non-development Prism client; the client remains unable to join when server-side network
+channels are missing.
+
+**Client bridge.** `JeiIoPlugin` keeps its optional ghost-drag registration for `IoScreen` and
+now also registers a `RecipeTypes.CRAFTING` transfer handler for `TerminalMenu` /
+`ModMenus.TERMINAL`. The handler is active regardless of whether ingredients are available
+(including partial recipes), so JEI shows its `+` recipe-transfer button whenever the terminal
+screen is the active container. With JEI absent the plugin class is never loaded and ordinary
+manual crafting is unchanged. A real click implements JEI 19.76's context-aware
+`transferRecipe(context, doTransfer)` path (plus the deprecated abstract method for binary/API
+compatibility) and sends a bounded `TerminalPayloads.RecipeTransfer` containing only the
+session id and recipe id (UTF <=256). No inventory, stored rows or ingredient list travels
+from client to server; `maxTransfer` is intentionally treated as one recipe set, never an
+unbounded batch.
+
+**Server planning.** `TerminalService.handleRecipeTransfer` validates the live session, active
+`TerminalMenu` and session id, requires a READY record, resolves the id in the server recipe
+manager and accepts only a `CraftingRecipe`. Existing real grid contents are returned through
+the normal storage/player/drop path first. `RecipeTransferPlanner` maps shaped recipes by
+width/height into the top-left of the 3x3 grid (shapeless/other crafting recipes sequentially)
+with at most nine required cells. It first runs maximum bipartite matching from real player
+main-inventory/hotbar stacks to recipe cells, respecting stack counts and `Ingredient.test`, so
+player items are used first and in the maximum number of cells. Only then does it consider the
+storage record.
+
+**No whole-store scan.** Storage supply is queried only for concrete `ItemStack` candidates
+returned by the missing ingredients (`Ingredient.getItems()`), each encoded to its canonical
+key and read with exact `StorageEngine.getAmount(record,key)`. At most nine units per candidate
+are needed and no directory listing, selector evaluation or full snapshot is used. Identical
+candidate keys are deduplicated across cells. A cold key returns NOT_READY after requesting the
+engine's normal bounded prefetch; that candidate is skipped and, if cells remain missing and a
+key was cold, the client receives the existing loading notice. A later click can use the now
+warm key. This deliberately does not discover arbitrary stored variants of the same item that
+are not among the recipe's advertised default candidates; plain/default tagged items and
+alternatives such as all plank types work through their normal candidate lists. Extending
+candidate enumeration to item-group variants would be a separate performance tradeoff.
+
+**Mutation and fallback.** After planning, the server verifies planned player decrements
+against live slots, shrinks those real stacks, extracts each planned stored unit by exact key,
+and applies the resulting stacks to the real `TransientCraftingContainer`. A failed extraction
+leaves only that cell empty; player cells already planned remain placed. Missing ingredients
+are never fabricated. The normal vanilla result refresh then shows a result only if the
+actually placed pattern is craftable. `C`/closing still returns grid contents safely. No new
+duplication path exists: every filled cell is backed by exactly one removed player unit or one
+extracted canonical storage unit.
+
+**Verification.** `build` passes **70 tests**, zero failures/errors/skips. New
+`RecipeTransferPlannerTest` cases with the real `minecraft:wooden_pickaxe` shaped recipe and a
+temporary engine prove: two planks and both sticks come from player stacks before a stored birch
+plank fills only the remaining third plank cell; empty non-recipe cells stay empty; with only
+one player plank and no stored ingredients exactly that one cell is filled and all others stay
+empty without reporting a cold-key wait. `compileJava` passes against the compile-only JEI API.
+Live on the dedicated server with the final jar, the Prism terminal opened normally, JEI's
+localized item list filtered for `扩展` and showed `无限存储扩展方块`, and a JEI crafting recipe
+overlay displayed active `+` transfer buttons beside the terminal. Clicking `+` on a recipe
+whose ingredient was absent returned to the terminal with the grid empty and no server error,
+matching the always-allowed/leave-missing-empty fallback. A positive storage-supplied click in
+the graphical client was not independently observed in this pass; it is covered by the planner
+tests above. Actual arbitrary third-party recipe types beyond crafting, Shift max-transfer and
+terminal-side recipe book integration remain outside this change.

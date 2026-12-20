@@ -153,6 +153,14 @@ public final class TerminalMenu extends AbstractContainerMenu {
         return hotbarStart;
     }
 
+    int inventoryStart() {
+        return mainStart;
+    }
+
+    int totalSlots() {
+        return totalSlots;
+    }
+
     /** Key currently routed to a virtual slot, or -1 when the slot displays no actionable row. */
     public long rowKey(int slotIndex) {
         if (slotIndex < 0 || slotIndex >= storageSlots()) {
@@ -334,7 +342,7 @@ public final class TerminalMenu extends AbstractContainerMenu {
      * Returns the real crafting grid to storage, with player inventory then drop fallback for
      * any remainder. Used by the compact "C" button and automatically when the menu closes.
      */
-    private void returnCraftingGrid(ServerPlayer player) {
+    void returnCraftingGrid(ServerPlayer player) {
         if (returningCraftingGrid) {
             return;
         }
@@ -365,6 +373,24 @@ public final class TerminalMenu extends AbstractContainerMenu {
         } finally {
             returningCraftingGrid = false;
         }
+    }
+
+    /**
+     * Replaces the real grid with a server-planned recipe layout and refreshes the vanilla result
+     * preview once. The planner has already removed player stacks and withdrawn stored units.
+     */
+    void applyRecipeTransferGrid(ItemStack[] placement) {
+        returningCraftingGrid = true;
+        try {
+            for (int i = 0; i < CRAFT_SLOTS; i++) {
+                ItemStack stack = placement[i] == null ? ItemStack.EMPTY : placement[i];
+                craftingGrid.setItem(i, stack);
+            }
+        } finally {
+            returningCraftingGrid = false;
+        }
+        refreshCraftingResult();
+        broadcastChanges();
     }
 
     /**

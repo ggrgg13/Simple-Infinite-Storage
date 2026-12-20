@@ -62,7 +62,7 @@ commit generated output, dev runs, database files or a broken build. Do not push
 
 The storage engine, main block terminal/crafting, administration commands and copying recipe,
 I/O port with built-in selectors, and Extender structure logic are implemented. The JUnit and
-embedded-server integration suite is green (68 tests). The terminal now uses a compact
+embedded-server integration suite is green (70 tests). The terminal now uses a compact
 caption-free vanilla container UI with a real 3x3 crafting grid, screen-height-adaptive
 scrollable viewport (1–12 rows), row scrolling and per-block preferences (ADR-027); ghost
 crafting is removed. Shaped recipes are
@@ -88,6 +88,11 @@ output face (-1 unlimited) and whole-port output frequency in ticks (1 = every t
 Terminal manual testing is largely handed to the maintainer;
 remaining work includes third-party interaction-mod/pipe runtime checks, Linux/WSL execution
 and Q-18/Q-20. Do not treat unchecked roadmap items as delivered.
+ADR-032 adds optional JEI crafting recipe transfer for the terminal: the JEI + button is always
+available for crafting recipes, sends only the recipe id to the server, and the server fills the
+real grid from the player's inventory first and then exact stored candidate keys only (never a
+whole-store scan); missing items leave cells empty. JEI 19.76.1.484 and its Mezz config
+dependency are also installed in the dedicated `link-test` server, whose log shows JEI loaded.
 
 Build/test through `mc_gradle`/the committed wrapper — never a system Gradle. `build` also runs
 tests; `runData` regenerates `src/generated/resources`; `engineBench` runs the standalone

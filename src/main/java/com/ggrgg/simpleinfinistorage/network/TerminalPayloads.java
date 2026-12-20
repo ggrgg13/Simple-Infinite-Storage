@@ -160,6 +160,27 @@ public final class TerminalPayloads {
         }
     }
 
+    /**
+     * JEI's recipe transfer button asks the server to stock the real 3x3 crafting grid for one
+     * crafting recipe. Only the bounded recipe id crosses the wire; the server chooses concrete
+     * ingredients from the player inventory first, then exact stored keys. No storage listing is
+     * sent to or scanned by the client.
+     */
+    public record RecipeTransfer(long sessionId, ResourceLocation recipeId) implements CustomPacketPayload {
+        public static final Type<RecipeTransfer> TYPE = new Type<>(id("terminal_recipe_transfer"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, RecipeTransfer> CODEC = StreamCodec.of(
+                (buffer, value) -> {
+                    buffer.writeLong(value.sessionId());
+                    buffer.writeUtf(value.recipeId().toString(), 256);
+                },
+                buffer -> new RecipeTransfer(buffer.readLong(), ResourceLocation.parse(buffer.readUtf(256))));
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
     /** Short transient server notice; the key is translated and shown client-side. */
     public record Notice(long sessionId, String translationKey) implements CustomPacketPayload {
         public static final Type<Notice> TYPE = new Type<>(id("terminal_notice"));

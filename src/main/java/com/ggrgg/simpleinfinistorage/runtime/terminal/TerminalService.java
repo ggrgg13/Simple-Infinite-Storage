@@ -35,7 +35,10 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.CraftingRecipe;
+import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -218,6 +221,89 @@ public final class TerminalService implements StorageService.ServerTicker {
                 ResourceLocation.parse(session.targetDimension)));
         if (level != null && level.getBlockEntity(session.targetPos) instanceof MainStorageBlockEntity be) {
             be.setTerminalPrefs(session.prefs);
+        }
+    }
+
+    /**
+     * Stocks the real crafting grid for a JEI-requested crafting recipe, always allowing the
+     * transfer even when some ingredients are absent. Player inventory is matched first; only
+     * the concrete item candidates named by recipe ingredients are then looked up by exact
+     * canonical key in storage. No whole-record listing or scan occurs; missing cells stay empty.
+     */
+    public void handleRecipeTransfer(ServerPlayer player, TerminalPayloads.RecipeTransfer payload) {
+        Session session = valid(player, payload.sessionId());
+        if (session == null || !(player.containerMenu instanceof TerminalMenu menu)
+                || menu.sessionId() != session.sessionId) {
+            return;
+        }
+        StorageEngine engine = service.engine();
+        if (engine == null || engine.stateOf(session.recordId) != StorageEngine.State.READY) {
+            sendNotice(player, session, "terminal.not_ready");
+            return;
+        }
+        Optional<RecipeHolder<?>> holder = server.getRecipeManager().byKey(payload.recipeId());
+        if (holder.isEmpty() || !(holder.get().value() instanceof CraftingRecipe recipe)) {
+            LOGGER.warn("ignored recipe transfer for unavailable non-crafting recipe {}", payload.recipeId());
+            return;
+        }
+
+        // Existing real grid contents are returned safely through the normal storage/player/drop
+        // path before the new layout is planned from the updated inventory.
+        menu.returnCraftingGrid(player);
+        int playerSlots = menu.totalSlots() - menu.inventoryStart();
+        List<ItemStack> playerStacks = new ArrayList<>(playerSlots);
+        for (int i = 0; i < playerSlots; i++) {
+            playerStacks.add(menu.slots.get(menu.inventoryStart() + i).getItem().copy());
+        }
+        RecipeTransferPlanner.Plan plan = RecipeTransferPlanner.plan(recipe, server.registryAccess(),
+                playerStacks, engine, session.recordId);
+
+        // The same server thread produced the plan; verify every planned stack is still present
+        // before removing any player items. Any inconsistency aborts without touching storage.
+        for (int i = 0; i < playerSlots; i++) {
+            if (plan.playerTaken[i] > menu.slots.get(menu.inventoryStart() + i).getItem().getCount()) {
+                LOGGER.warn("aborted recipe transfer {}: player inventory changed during planning",
+                        payload.recipeId());
+                return;
+            }
+        }
+        for (int i = 0; i < playerSlots; i++) {
+            int taken = plan.playerTaken[i];
+            if (taken <= 0) {
+                continue;
+            }
+            Slot slot = menu.slots.get(menu.inventoryStart() + i);
+            slot.getItem().shrink(taken);
+            slot.setChanged();
+        }
+        player.getInventory().setChanged();
+
+        boolean storageChanged = false;
+        boolean waitingForKeys = plan.waitingForKeys;
+        for (int cell = 0; cell < TerminalMenu.CRAFT_SLOTS; cell++) {
+            CanonicalKey key = plan.storageKeyBySlot[cell];
+            if (key == null) {
+                continue;
+            }
+            AmountResult extracted = engine.extract(session.recordId, key, 1L, false);
+            if (extracted.ok() && extracted.amount() == 1L) {
+                storageChanged = true;
+            } else {
+                plan.grid[cell] = ItemStack.EMPTY;
+                if (extracted.status() == OperationStatus.NOT_READY) {
+                    waitingForKeys = true;
+                }
+            }
+        }
+        if (storageChanged) {
+            session.viewVersion++;
+        }
+        menu.applyRecipeTransferGrid(plan.grid);
+        if (storageChanged && sessions.get(player.getUUID()) == session) {
+            refresh(player, session);
+        }
+        if (waitingForKeys) {
+            sendNotice(player, session, "terminal.loading");
         }
     }
 

@@ -47,6 +47,13 @@ public final class ModNetwork {
                         service.terminal().handlePreferences(player, payload);
                     }
                 }, context.player())));
+        registrar.playToServer(TerminalPayloads.RecipeTransfer.TYPE, TerminalPayloads.RecipeTransfer.CODEC,
+                (payload, context) -> context.enqueueWork(() -> withService(player -> {
+                    StorageService service = StorageService.current();
+                    if (service != null && service.available()) {
+                        service.terminal().handleRecipeTransfer(player, payload);
+                    }
+                }, context.player())));
         registrar.playToServer(IoPayloads.Save.TYPE, IoPayloads.Save.CODEC,
                 (payload, context) -> context.enqueueWork(() -> withService(player -> {
                     StorageService service = StorageService.current();

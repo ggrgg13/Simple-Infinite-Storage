@@ -351,6 +351,11 @@ text, icons or textures are copied (ADR-020, ADR-026). The maintainer approved t
 art direction (Q-21, ADR-029): a compact vanilla chest-UI silhouette, original dark-chest-framed
 blocks (oak crafting-lattice top and oak-grain vortex, oak-board Extender, iron-funnel I/O)
 and a vanilla-grey non-blurred editor. These are implemented and observed in the live client.
+ADR-032 adds an optional JEI recipe-transfer bridge for the terminal's real crafting grid. The
+client handler is gated by JEI's plugin loader and sends only a bounded recipe id. The server
+matches the recipe's ingredients against real player inventory stacks first, then queries exact
+canonical keys only for each ingredient's advertised candidates; it never lists the storage
+directory. Missing ingredients leave empty cells and transfer remains usable for partial crafts.
 
 ### No distance gate (accepted, ADR-019)
 
