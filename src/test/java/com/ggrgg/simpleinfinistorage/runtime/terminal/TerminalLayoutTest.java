@@ -20,6 +20,13 @@ class TerminalLayoutTest {
         assertTrue(TerminalLayout.rowsForScreenHeight(336) > rows);
         assertEquals(TerminalLayout.MAX_ROWS, TerminalLayout.rowsForScreenHeight(1200));
         assertEquals(TerminalLayout.MIN_ROWS, TerminalLayout.rowsForScreenHeight(100));
+        // Protocol decoder limit must cover the largest viewport (the 64-row cap disconnected
+        // clients when a larger GUI-scale-3 window delivered 73 stored types).
+        assertEquals(108, com.ggrgg.simpleinfinistorage.network.TerminalPayloads.MAX_WINDOW_ROWS);
+        for (int r = TerminalLayout.MIN_ROWS; r <= TerminalLayout.MAX_ROWS; r++) {
+            assertTrue(r * TerminalLayout.STORAGE_COLS
+                    <= com.ggrgg.simpleinfinistorage.network.TerminalPayloads.MAX_WINDOW_ROWS);
+        }
     }
 
     @Test

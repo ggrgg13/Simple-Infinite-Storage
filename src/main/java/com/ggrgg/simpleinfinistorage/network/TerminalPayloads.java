@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.ggrgg.simpleinfinistorage.SimpleInfiniteStorage;
+import com.ggrgg.simpleinfinistorage.runtime.terminal.TerminalLayout;
 
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -18,7 +19,8 @@ import net.minecraft.world.item.ItemStack;
  * A window never contains more rows than the fixed number of storage slots the screen renders.
  */
 public final class TerminalPayloads {
-    public static final int MAX_WINDOW_ROWS = 64;
+    /** Must cover the largest dynamic viewport (MAX_ROWS visual rows of nine items each). */
+    public static final int MAX_WINDOW_ROWS = TerminalLayout.MAX_ROWS * TerminalLayout.STORAGE_COLS;
 
     private TerminalPayloads() {
     }
