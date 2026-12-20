@@ -13,7 +13,7 @@ limits, measurements, plans and the history of decisions.
 **Implemented, under verification and hardening (2026-12).** The NeoForge 1.21.1 project,
 storage engine, compact terminal with a real vanilla crafting grid, commands/copying, I/O port
 with built-in selectors, and Extender structure logic exist under `src/`. Unit and
-embedded-server integration tests pass (70 tests); the release jar bundles SQLite, started a
+embedded-server integration tests pass (72 tests); the release jar bundles SQLite, started a
 real installed NeoForge server on Windows, the earlier terminal pass was exercised in the
 graphical Prism client, and the new compact real-crafting UI was observed rendering there
 (ADR-026/027). Shaped recipes are tag-driven (ADR-025). Twenty-one of 42

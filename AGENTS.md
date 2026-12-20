@@ -62,7 +62,7 @@ commit generated output, dev runs, database files or a broken build. Do not push
 
 The storage engine, main block terminal/crafting, administration commands and copying recipe,
 I/O port with built-in selectors, and Extender structure logic are implemented. The JUnit and
-embedded-server integration suite is green (70 tests). The terminal now uses a compact
+embedded-server integration suite is green (72 tests). The terminal now uses a compact
 caption-free vanilla container UI with a real 3x3 crafting grid, screen-height-adaptive
 scrollable viewport (1–12 rows), row scrolling and per-block preferences (ADR-027); ghost
 crafting is removed. Shaped recipes are
@@ -93,6 +93,15 @@ available for crafting recipes, sends only the recipe id to the server, and the 
 real grid from the player's inventory first and then exact stored candidate keys only (never a
 whole-store scan); missing items leave cells empty. JEI 19.76.1.484 and its Mezz config
 dependency are also installed in the dedicated `link-test` server, whose log shows JEI loaded.
+ADR-033 widens recipe supply to all stored variants in directory groups for item ids named by
+the recipe (max 1024 candidate entries per click): canonical bytes are prefetched asynchronously
+when cold, decoded and checked with the real `Ingredient.test`, so renamed/enchanted/special-
+component items work. Unrelated item groups are never scanned and disk reads never block ticks.
+Within storage supply, default-component ("plain") stacks are consumed first; renamed /
+enchanted / damaged / container-filled variants are only used for the gap after plain stock is
+exhausted. Player inventory still has absolute priority. Crafting auto-refill (`refillCraftingStack`)
+never pulls special-component variants from storage; manual terminal withdrawals and the explicit
+JEI transfer fallback still can.
 
 Build/test through `mc_gradle`/the committed wrapper — never a system Gradle. `build` also runs
 tests; `runData` regenerates `src/generated/resources`; `engineBench` runs the standalone

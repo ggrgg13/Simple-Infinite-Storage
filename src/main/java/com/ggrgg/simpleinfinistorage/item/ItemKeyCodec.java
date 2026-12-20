@@ -12,6 +12,7 @@ import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.RegistryOps;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Item;
 
 /**
  * Minecraft boundary of item identity. Encoding uses the game's single-item codec so every data
@@ -38,6 +39,15 @@ public final class ItemKeyCodec {
         copy.remove("count");
         String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
         return new CanonicalKey(CanonicalNbt.write(copy), itemId);
+    }
+
+    /**
+     * Canonical identity of a brand-new default stack of the same item. Comparing a stored
+     * variant with this key classifies renamed, enchanted, damaged, container-filled or otherwise
+     * component-carrying stacks as special; item id alone is deliberately not enough.
+     */
+    public static CanonicalKey defaultStackKey(Item item, HolderLookup.Provider registries) {
+        return encode(new ItemStack(item), registries);
     }
 
     /**

@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -563,6 +564,42 @@ public final class StorageEngine implements AutoCloseable {
     public synchronized int typeCount(RecordId id) {
         Slot slot = slots.get(id);
         return slot == null || slot.state != State.READY ? 0 : slot.directory.size();
+    }
+
+    /**
+     * Bounded enumeration of stored variants whose item ids are named by the caller. Uses the
+     * directory's existing item-id grouping, so unrelated groups are never visited. Returned
+     * entries are metadata only; callers must still confirm/decode canonical bytes for matching
+     * data components. At most {@code limit} entries are collected across all requested ids.
+     */
+    public synchronized List<TypeView> storedVariantsForItemIds(RecordId id, Collection<String> candidateItemIds,
+                                                               int limit) {
+        ensureOpen();
+        if (limit <= 0 || candidateItemIds == null || candidateItemIds.isEmpty()) {
+            return List.of();
+        }
+        Slot slot = slots.get(id);
+        if (slot == null || slot.state != State.READY) {
+            return List.of();
+        }
+        slot.lastAccessNanos = System.nanoTime();
+        List<TypeView> variants = new ArrayList<>();
+        for (String candidate : candidateItemIds) {
+            int group = itemIds.handleOf(candidate);
+            if (group < 0) {
+                continue;
+            }
+            for (Directory.Entry entry : slot.directory.entriesForItemGroup(group)) {
+                if (entry.amount <= 0L) {
+                    continue;
+                }
+                variants.add(new TypeView(entry.keyId, entry.amount, itemIds.name(entry.itemGroup)));
+                if (variants.size() >= limit) {
+                    return variants;
+                }
+            }
+        }
+        return variants;
     }
 
     /** Directory entry at a position for a fair scan cursor; null when unready or out of range. */

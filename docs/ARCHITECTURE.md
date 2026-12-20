@@ -353,9 +353,14 @@ blocks (oak crafting-lattice top and oak-grain vortex, oak-board Extender, iron-
 and a vanilla-grey non-blurred editor. These are implemented and observed in the live client.
 ADR-032 adds an optional JEI recipe-transfer bridge for the terminal's real crafting grid. The
 client handler is gated by JEI's plugin loader and sends only a bounded recipe id. The server
-matches the recipe's ingredients against real player inventory stacks first, then queries exact
-canonical keys only for each ingredient's advertised candidates; it never lists the storage
-directory. Missing ingredients leave empty cells and transfer remains usable for partial crafts.
+matches the recipe's ingredients against real player inventory stacks first, then enumerates
+only directory groups for item ids named by the recipe (at most 1024 variants per click), reads
+their canonical keys asynchronously when cold, decodes and tests them with the real ingredient
+predicate so renamed/enchanted/component variants qualify. It never lists the whole storage
+directory. Default-component ("plain") variants are used before special ones; only the gap after
+plain stock is exhausted falls back to special variants. Player inventory remains first overall.
+Automatic crafting refill never pulls special-component variants from storage. Missing
+ingredients leave empty cells and transfer remains usable for partial crafts.
 
 ### No distance gate (accepted, ADR-019)
 

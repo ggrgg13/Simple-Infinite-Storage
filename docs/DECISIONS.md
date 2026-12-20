@@ -1111,7 +1111,8 @@ covered by the tests above.
 
 **Status:** Accepted and implemented (maintainer request, 2026-12). Extends ADR-027's real
 crafting terminal and ADR-020's optional compile-only JEI bridge. Does not bundle JEI or make it
-a hard runtime dependency of the mod.
+a hard runtime dependency of the mod. The default-candidates-only storage limitation below is
+superseded by ADR-033, which also sets the crafting auto-refill policy.
 
 **Dedicated server environment.** JEI is not purely decorative for this integration: the
 `link-test` dedicated server now has `jei-1.21.1-neoforge-19.76.1.484.jar` and its
@@ -1178,3 +1179,77 @@ matching the always-allowed/leave-missing-empty fallback. A positive storage-sup
 the graphical client was not independently observed in this pass; it is covered by the planner
 tests above. Actual arbitrary third-party recipe types beyond crafting, Shift max-transfer and
 terminal-side recipe book integration remain outside this change.
+
+## ADR-033 · Variant-aware recipe supply, plain-data preference and special-data auto-refill ban
+
+**Status:** Accepted and implemented (maintainer follow-up, 2026-12). Supersedes ADR-032's
+default-candidates-only storage limitation. Player inventory still has absolute priority over
+storage as accepted in ADR-032.
+
+**Wider detection without a whole-store scan.** When JEI stocks missing recipe cells from
+storage, the planner now collects the distinct item ids named by the remaining ingredients'
+candidate stacks, then asks `StorageEngine.storedVariantsForItemIds(record, itemIds, 1024)` for
+positive-amount entries only in the directory's existing item-id groups. Unrelated item groups
+are never visited. Each returned canonical key is either read from the bounded hot cache or
+scheduled through the existing off-thread `readKeys` batch; decoded `ItemStack`s are tested with
+the actual `Ingredient.test`, so renamed, enchanted, damaged, written/container-filled and
+modded-component variants qualify whenever the recipe predicate accepts them. Opaque/mod-absent
+keys that cannot decode are skipped safely.
+
+The whole search is capped at **1024 stored variant entries per transfer click**. If more
+variants exist for the referenced item ids, only the deterministic directory-prefix subset is
+considered; missing fallback cells remain empty rather than growing into an unbounded scan.
+The cap is intentionally far below the default 4096-key cache so a cold prefetch batch cannot
+evict its own first keys. A cold click sends the existing loading notice, returns without
+mutating player/storage/grid except for the already-safe return of old grid contents, and the
+same click automatically retries on the server thread when its bounded read completes.
+`Session.transferToken` invalidates stale retries if the player clicks again; already-requested
+cold ids are not requested in a loop. Disk loads remain off the server thread.
+
+**Plain-data priority.** A stored stack is "plain" exactly when its canonical key equals the
+canonical key of a fresh `new ItemStack(item)` with default components; this is stricter and
+more reliable than guessing from item id or display name. For recipe transfer, storage supplies
+are stably partitioned plain-first. All available plain units are matched before any special
+variant is used; special variants fill only the remaining gap after plain stock is exhausted.
+The cell position is an artefact of maximum bipartite matching and does not change the
+consumption order: the counts prove plain units are consumed first. Player main-inventory/hotbar
+stacks remain first overall, including a special stack the player deliberately placed there;
+their items are never skipped in favour of storage.
+
+Concrete examples from tests: with two plain birch planks and three renamed "Old Master's
+Planks" in storage, a wooden pickaxe takes both plain planks and only one renamed plank for the
+third cell. With only renamed oak planks stored, those are still found after cold-key prefetch,
+so convenience for explicit crafting is preserved when no plain alternative exists.
+
+**Automatic crafting consumption.** `TerminalService.refillCraftingStack` (the `R*` shift-craft
+auto-refill path that automatically withdraws from storage after a craft consumes a grid item)
+now returns zero unless its template is plain under the same canonical default-component test.
+Thus automatic refill never pulls renamed, enchanted, damaged, container-filled or other
+special-component stacks out of storage. Plain templates already used exact-key extraction and
+therefore cannot consume a special variant. Manual terminal take/deposit gestures and the
+explicit JEI transfer fallback may still move special variants; only automatic crafting
+consumption is restricted. Returning grid items to storage and closing the terminal are
+deposits, not consumption, and are unchanged.
+
+**Performance tradeoff.** Cost is no longer constant in the number of stored variants of the
+referenced item ids. For ordinary recipes/items with a handful of variants, the extra work is a
+few dictionary lookups and canonical decodes per click, not per tick, and should be
+imperceptible. It grows in CPU and transient memory with the number of distinct stored variants
+of those item ids: cold keys require asynchronous SQLite key reads, warm keys require canonical
+decode + component construction + `Ingredient.test`. The 1024 cap bounds one click to at most
+that many variants; there is no scanning of other item groups or relation to total item count
+in the record. No server tick loop, storage tick, passive input, output pacing or redstone path
+was made more expensive. The first cold click may visibly wait a few ticks; warm clicks do the
+bounded variant work synchronously on the server thread. For extreme collections of thousands
+of distinct NBT variants of the exact recipe ingredient, this one-off cost can be noticeable,
+which is the accepted tradeoff for finding special data; lowering the cap would bound latency
+further at the cost of missing late variants.
+
+**Verification.** `build` passes **72 tests**, zero failures/errors/skips. New tests cover:
+renamed oak planks stored alone are initially cold after engine reopen, `coldKeyIds` triggers
+`readKeys`, and the warm retry fills all three plank cells while preserving the custom name;
+with plain birch inserted after special renamed oak, all plain units are consumed before any
+special variant, the special only covers the leftover gap, and `isPlainStack` distinguishes
+both. The final jar is deployed to client/server and the dedicated server restarted with JEI
+and the final mod loaded. Positive special-variant fill through the graphical JEI click was not
+separately observed live in this pass; it is verified by the engine-backed planner tests.

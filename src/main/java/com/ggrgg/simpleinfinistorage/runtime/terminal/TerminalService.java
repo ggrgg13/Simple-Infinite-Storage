@@ -3,11 +3,13 @@ package com.ggrgg.simpleinfinistorage.runtime.terminal;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.UUID;
 
 import com.ggrgg.simpleinfinistorage.block.ExtenderBlock;
@@ -104,6 +106,7 @@ public final class TerminalService implements StorageService.ServerTicker {
         QueryJob query;
         List<TerminalPayloads.Row> pendingRows = List.of();
         int pendingRequestId = -1;
+        int transferToken;
 
         Session(UUID playerId, long sessionId, BlockPos targetPos, String targetDimension, RecordId recordId) {
             this.playerId = playerId;
@@ -226,13 +229,25 @@ public final class TerminalService implements StorageService.ServerTicker {
 
     /**
      * Stocks the real crafting grid for a JEI-requested crafting recipe, always allowing the
-     * transfer even when some ingredients are absent. Player inventory is matched first; only
-     * the concrete item candidates named by recipe ingredients are then looked up by exact
-     * canonical key in storage. No whole-record listing or scan occurs; missing cells stay empty.
+     * transfer even when some ingredients are absent. Player inventory is matched first; then
+     * only stored variants in directory groups for item ids named by the recipe are decoded and
+     * tested against the real ingredients, so non-default components are found without scanning
+     * unrelated groups or the whole store. Cold canonical keys are read asynchronously and this
+     * same request retries automatically on the server thread once they are warm.
      */
     public void handleRecipeTransfer(ServerPlayer player, TerminalPayloads.RecipeTransfer payload) {
         Session session = valid(player, payload.sessionId());
-        if (session == null || !(player.containerMenu instanceof TerminalMenu menu)
+        if (session == null) {
+            return;
+        }
+        int token = ++session.transferToken;
+        handleRecipeTransfer(player, payload, session, token, Set.of());
+    }
+
+    private void handleRecipeTransfer(ServerPlayer player, TerminalPayloads.RecipeTransfer payload, Session session,
+                                      int token, Set<Long> alreadyRequested) {
+        if (sessions.get(player.getUUID()) != session || session.transferToken != token
+                || !(player.containerMenu instanceof TerminalMenu menu)
                 || menu.sessionId() != session.sessionId) {
             return;
         }
@@ -257,6 +272,28 @@ public final class TerminalService implements StorageService.ServerTicker {
         }
         RecipeTransferPlanner.Plan plan = RecipeTransferPlanner.plan(recipe, server.registryAccess(),
                 playerStacks, engine, session.recordId);
+        if (plan.waitingForKeys && !plan.coldKeyIds.isEmpty()) {
+            Set<Long> newlyNeeded = new HashSet<>();
+            for (Long keyId : plan.coldKeyIds) {
+                if (!alreadyRequested.contains(keyId)) {
+                    newlyNeeded.add(keyId);
+                }
+            }
+            if (!newlyNeeded.isEmpty()) {
+                Set<Long> requested = new HashSet<>(alreadyRequested);
+                requested.addAll(newlyNeeded);
+                List<Long> batch = List.copyOf(newlyNeeded);
+                sendNotice(player, session, "terminal.loading");
+                engine.readKeys(batch).whenComplete((loaded, error) -> {
+                    if (error != null) {
+                        LOGGER.warn("recipe transfer key prefetch failed: {}", error.toString());
+                        return;
+                    }
+                    service.postToServer(() -> handleRecipeTransfer(player, payload, session, token, requested));
+                });
+                return;
+            }
+        }
 
         // The same server thread produced the plan; verify every planned stack is still present
         // before removing any player items. Any inconsistency aborts without touching storage.
@@ -858,6 +895,11 @@ public final class TerminalService implements StorageService.ServerTicker {
                 || engine.stateOf(session.recordId) != StorageEngine.State.READY) {
             return 0L;
         }
+        if (!isPlainStack(template, server.registryAccess())) {
+            // Automatic crafting consumption never pulls special-component variants out of
+            // storage. Manual terminal withdrawals and JEI's explicit fallback still can.
+            return 0L;
+        }
         CanonicalKey key = ItemKeyCodec.encode(template, server.registryAccess());
         long available = engine.getAmount(session.recordId, key).amount();
         long want = Math.min(units, available);
@@ -871,6 +913,15 @@ public final class TerminalService implements StorageService.ServerTicker {
         session.viewVersion++;
         refresh(player, session);
         return extracted.amount();
+    }
+
+    /** True only when the stack has purely default components for its item. */
+    static boolean isPlainStack(ItemStack stack, net.minecraft.core.HolderLookup.Provider registries) {
+        if (stack.isEmpty()) {
+            return false;
+        }
+        return ItemKeyCodec.encode(stack, registries)
+                .equals(ItemKeyCodec.defaultStackKey(stack.getItem(), registries));
     }
 
     private void reportInsertFailure(ServerPlayer player, Session session, AmountResult inserted) {

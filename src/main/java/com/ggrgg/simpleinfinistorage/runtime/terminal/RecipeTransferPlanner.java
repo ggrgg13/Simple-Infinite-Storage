@@ -2,19 +2,22 @@ package com.ggrgg.simpleinfinistorage.runtime.terminal;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import com.ggrgg.simpleinfinistorage.item.ItemKeyCodec;
-import com.ggrgg.simpleinfinistorage.storage.AmountResult;
 import com.ggrgg.simpleinfinistorage.storage.CanonicalKey;
-import com.ggrgg.simpleinfinistorage.storage.OperationStatus;
 import com.ggrgg.simpleinfinistorage.storage.RecordId;
 import com.ggrgg.simpleinfinistorage.storage.StorageEngine;
 
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.ShapedRecipe;
@@ -26,13 +29,16 @@ import org.slf4j.LoggerFactory;
  * Server-side, bounded planning for JEI-style recipe transfer into the real 3x3 crafting grid.
  * It never lists the storage directory. Recipe needs are mapped to real player stacks first
  * (maximum player-supplied coverage), then only the concrete candidate stacks advertised by
- * those ingredients are looked up by exact canonical key in the storage engine. Anything still
- * unavailable stays empty. Planning is pure apart from exact engine reads/prefetch hints and
- * does not mutate either source; the caller applies the returned plan.
+ * those ingredients are enumerated in the directory's item-id groups (never the whole store),
+ * decoded and tested against the real ingredient predicate so renamed/enchanted/component-rich
+ * variants are found too. Anything still unavailable stays empty. Planning does not mutate either
+ * source; the caller applies the returned plan.
  */
 final class RecipeTransferPlanner {
     private static final Logger LOGGER = LoggerFactory.getLogger("SimpleInfiniteStorage/Terminal");
     private static final int GRID = TerminalMenu.CRAFT_SLOTS;
+    /** Upper bound of stored same-item variants inspected by one recipe-transfer click. */
+    static final int MAX_STORED_VARIANT_CANDIDATES = 1024;
 
     record StorageTake(CanonicalKey key, int count) {
     }
@@ -42,6 +48,7 @@ final class RecipeTransferPlanner {
         final int[] playerTaken;
         final CanonicalKey[] storageKeyBySlot = new CanonicalKey[GRID];
         final List<StorageTake> storageTakes = new ArrayList<>();
+        final List<Long> coldKeyIds = new ArrayList<>();
         boolean waitingForKeys;
 
         Plan(int playerSlots) {
@@ -57,12 +64,14 @@ final class RecipeTransferPlanner {
         final CanonicalKey key;
         final ItemStack unit;
         final int available;
+        final boolean plain;
         int taken;
 
-        StorageSupply(CanonicalKey key, ItemStack unit, int available) {
+        StorageSupply(CanonicalKey key, ItemStack unit, int available, boolean plain) {
             this.key = key;
             this.unit = unit;
             this.available = available;
+            this.plain = plain;
         }
     }
 
@@ -105,8 +114,9 @@ final class RecipeTransferPlanner {
             }
         }
 
-        // Storage second: only concrete candidate stacks named by recipe ingredients are queried.
-        // Each exact canonical key is read at most once, regardless of how many slots can use it.
+        // Storage second, still bounded: enumerate only directory groups for item ids named by
+        // the remaining recipe ingredients, decode their concrete stacks and run Ingredient.test
+        // so non-default components are honoured rather than treating them as missing.
         int remainingSlots = 0;
         for (int slot = 0; slot < GRID; slot++) {
             if (isNeeded(needs, slot) && plan.grid[slot].isEmpty()) {
@@ -114,8 +124,10 @@ final class RecipeTransferPlanner {
             }
         }
         boolean coldTouched = false;
-        Map<CanonicalKey, StorageSupply> suppliesByKey = new LinkedHashMap<>();
+        Map<Long, StorageSupply> suppliesByKey = new LinkedHashMap<>();
+        Map<Item, CanonicalKey> defaultKeys = new HashMap<>();
         if (remainingSlots > 0) {
+            Set<String> candidateItemIds = new LinkedHashSet<>();
             for (int slot = 0; slot < GRID; slot++) {
                 if (!isNeeded(needs, slot) || !plan.grid[slot].isEmpty()) {
                     continue;
@@ -124,32 +136,42 @@ final class RecipeTransferPlanner {
                     if (candidate == null || candidate.isEmpty()) {
                         continue;
                     }
-                    CanonicalKey key;
-                    try {
-                        key = ItemKeyCodec.encode(candidate.copyWithCount(1), registries);
-                    } catch (RuntimeException e) {
-                        LOGGER.debug("recipe ingredient candidate could not be encoded: {}", e.toString());
-                        continue;
-                    }
-                    if (suppliesByKey.containsKey(key)) {
-                        continue;
-                    }
-                    AmountResult amount = engine.getAmount(recordId, key);
-                    if (amount.status() == OperationStatus.NOT_READY) {
-                        // getAmount already requested a bounded key prefetch; a later click can use it.
-                        coldTouched = true;
-                        continue;
-                    }
-                    if (!amount.ok() || amount.amount() <= 0L) {
-                        continue;
-                    }
-                    int available = (int) Math.min(remainingSlots, amount.amount());
-                    suppliesByKey.put(key, new StorageSupply(key, candidate.copyWithCount(1), available));
+                    candidateItemIds.add(BuiltInRegistries.ITEM.getKey(candidate.getItem()).toString());
                 }
+            }
+            for (StorageEngine.TypeView variant : engine.storedVariantsForItemIds(recordId, candidateItemIds,
+                    MAX_STORED_VARIANT_CANDIDATES)) {
+                byte[] bytes = engine.cachedKey(variant.keyId());
+                if (bytes == null) {
+                    plan.coldKeyIds.add(variant.keyId());
+                    coldTouched = true;
+                    continue;
+                }
+                ItemStack unit;
+                try {
+                    unit = ItemKeyCodec.decode(bytes, registries).orElse(null);
+                } catch (RuntimeException e) {
+                    LOGGER.debug("stored variant {} could not be decoded: {}", variant.keyId(), e.toString());
+                    continue;
+                }
+                if (unit == null || unit.isEmpty()) {
+                    continue;
+                }
+                unit.setCount(1);
+                int available = (int) Math.min(remainingSlots, variant.amount());
+                CanonicalKey exactKey = new CanonicalKey(bytes, variant.itemId());
+                CanonicalKey defaultKey = defaultKeys.computeIfAbsent(unit.getItem(),
+                        item -> ItemKeyCodec.defaultStackKey(item, registries));
+                suppliesByKey.put(variant.keyId(),
+                        new StorageSupply(exactKey, unit, available, exactKey.equals(defaultKey)));
             }
         }
 
         List<StorageSupply> supplies = new ArrayList<>(suppliesByKey.values());
+        // Standard/default-component stacks are consumed first. Renamed, enchanted, damaged or
+        // otherwise special variants are only reached once no plain matching variant can cover
+        // the remaining cells. Java's stable sort preserves directory order within each class.
+        supplies.sort((left, right) -> Boolean.compare(right.plain, left.plain));
         List<Integer> storageUnits = new ArrayList<>();
         for (int supply = 0; supply < supplies.size(); supply++) {
             for (int copy = 0; copy < supplies.get(supply).available; copy++) {
