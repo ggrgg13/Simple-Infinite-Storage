@@ -82,29 +82,44 @@ public final class ModLanguage extends LanguageProvider {
                 zh ? "写入队列暂满，删除未执行。" : "Write queue is busy; deletion was not performed.");
         add("message.simple_infinite_storage.structure_invalid",
                 zh ? "扩展结构无效：需要恰好一个已加载的主存储方块。" : "Invalid extension structure: exactly one loaded main storage block is required.");
-        add("screen.simple_infinite_storage.io_settings", zh ? "存储端口设置" : "Storage Port Settings");
-        add("io.input", zh ? "输入：%s" : "Input: %s");
-        add("io.output", zh ? "输出：%s" : "Output: %s");
+        add("screen.simple_infinite_storage.io_settings", zh ? "存储输入输出端口" : "Storage I/O Port");
         add("io.on", zh ? "开" : "On");
         add("io.off", zh ? "关" : "Off");
-        add("io.target", zh ? "目标：%s" : "Target: %s");
+        add("io.all_on", zh ? "全部开启" : "All on");
+        add("io.all_off", zh ? "全部关闭" : "All off");
         add("io.face.north", zh ? "北" : "North");
         add("io.face.east", zh ? "东" : "East");
         add("io.face.south", zh ? "南" : "South");
         add("io.face.west", zh ? "西" : "West");
         add("io.face.up", zh ? "上" : "Up");
         add("io.face.down", zh ? "下" : "Down");
-        add("io.input_speed", zh ? "输入速率" : "Input speed");
-        add("io.output_speed", zh ? "输出速率" : "Output speed");
-        add("io.selector", zh ? "输出选择器（JSON）" : "Output selector (JSON)");
-        add("io.selector.hint", zh ? "留空表示无输出选择器；例如 {\"kind\":\"all\"}" : "Empty disables output; e.g. {\"kind\":\"all\"}");
-        add("io.use_all", zh ? "填入“全部”" : "Use all");
+        add("io.face.short.north", zh ? "北" : "N");
+        add("io.face.short.east", zh ? "东" : "E");
+        add("io.face.short.south", zh ? "南" : "S");
+        add("io.face.short.west", zh ? "西" : "W");
+        add("io.face.short.up", zh ? "上" : "U");
+        add("io.face.short.down", zh ? "下" : "D");
+        add("io.face.enabled", zh ? "此面启用：%s" : "Face enabled: %s");
+        add("io.face.input", zh ? "接受输入：%s" : "Accept input: %s");
+        add("io.face.output", zh ? "启用输出：%s" : "Enable output: %s");
+        add("io.face.tooltip", zh ? "%s · %s · 输入%s · 输出%s" : "%s · %s · input %s · output %s");
+        add("io.passive_hint", zh ? "输入为被动接收：仅接受外部推送，不限速" : "Passive input: external pushes only, no speed limit");
+        add("io.output_heading", zh ? "输出分类" : "Output classification");
+        add("io.row.nbt", zh ? "匹配 NBT：%s" : "Match NBT: %s");
+        add("io.row.durability", zh ? "匹配耐久：%s" : "Durability: %s");
+        add("io.row.whitelist", zh ? "白名单" : "Whitelist");
+        add("io.row.blacklist", zh ? "黑名单" : "Blacklist");
+        add("io.ghost.hint", zh ? "拖动物品到空槽，右键清除" : "Drag item here; right-click clears");
+        add("io.search.label", zh ? "文本分类（AE 搜索）" : "Text classification (AE search)");
+        add("io.search", zh ? "输出文本分类" : "Output text classification");
+        add("io.search.hint", zh ? "#c:ingots !#c:copper | #c:gems" : "#c:ingots !#c:copper | #c:gems");
+        add("io.search.legend", zh ? "空格=且  |=或  !=排除  #=标签  *=ID  @=模组"
+                : "Space=AND  |=OR  !=NOT  #tag  *id  @mod");
+        add("io.search.restriction", zh ? "输出文本仅接受 #标签、*物品ID、@模组ID；显示名和 $tooltip 只用于终端搜索。"
+                : "Output text accepts only #tag, *item id and @modid; names and $tooltip are terminal-only.");
         add("io.apply", zh ? "应用并保存" : "Apply and save");
-        add("io.speed_hint", zh ? "速率单位为物品/刻；-1 表示仅受配置上限约束。" : "Speed is items/tick; -1 uses the config ceiling.");
-        add("io.config_limits", zh ? "配置上限：输入 %s，输出 %s（-1 = 不限）" : "Config limits: in %s, out %s (-1 = unlimited)");
         add("io.notice.saved", zh ? "端口设置已保存到存档数据库。" : "Port settings saved to the save database.");
         add("io.notice.invalid", zh ? "端口设置无效或端口已不存在。" : "Port settings are invalid or the port no longer exists.");
-        add("io.notice.invalid_number", zh ? "速率必须是 -1 或非负整数。" : "Speed must be -1 or a non-negative integer.");
-        add("io.notice.invalid_selector", zh ? "选择器无效：%s" : "Invalid selector: %s");
+        add("io.notice.invalid_selector", zh ? "输出分类无效：%s" : "Invalid output classification: %s");
     }
 }

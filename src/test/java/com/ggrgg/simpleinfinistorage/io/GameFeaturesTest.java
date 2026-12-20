@@ -25,8 +25,8 @@ import com.ggrgg.simpleinfinistorage.storage.AmountResult;
 import com.ggrgg.simpleinfinistorage.storage.CanonicalKey;
 import com.ggrgg.simpleinfinistorage.storage.IoPortSettings;
 import com.ggrgg.simpleinfinistorage.storage.OperationStatus;
+import com.ggrgg.simpleinfinistorage.storage.OutputClassification;
 import com.ggrgg.simpleinfinistorage.storage.RecordId;
-import com.ggrgg.simpleinfinistorage.storage.SelectorNode;
 import com.ggrgg.simpleinfinistorage.storage.StorageEngine;
 
 import net.minecraft.core.BlockPos;
@@ -377,43 +377,29 @@ class GameFeaturesTest {
             assertTrue(level.getCapability(Capabilities.ItemHandler.BLOCK, mainPos, Direction.UP) == null);
             assertTrue(level.getCapability(Capabilities.ItemHandler.BLOCK, ioPos, Direction.UP) != null);
         });
-        // Rate-limited partial acceptance returns the unaccepted part and never deletes it.
-        await(server, "configured finite input rate", () -> {
+        // Passive input has no rate allowance: a disabled face refuses everything, while other
+        // enabled faces accept the complete offered stack immediately.
+        onServer(server, () -> {
             IoPortSettings settings = new IoPortSettings();
-            settings.inputEnabled = true;
-            settings.inputSpeed = 5L;
+            settings.face("up").inputEnabled = false;
             io.runtime().applySettings(settings);
-            return io.runtime().settingsLoaded;
-        });
-        int accepted = onServerChecked(server, () -> {
             ServerLevel level = overworld(server);
-            IItemHandler handler = level.getCapability(Capabilities.ItemHandler.BLOCK, ioPos, Direction.UP);
-            ItemStack remainder = handler.insertItem(0, new ItemStack(Items.GOLD_INGOT, 16), false);
-            return 16 - remainder.getCount();
+            IItemHandler disabled = level.getCapability(Capabilities.ItemHandler.BLOCK, ioPos, Direction.UP);
+            assertEquals(16, disabled.insertItem(0, new ItemStack(Items.GOLD_INGOT, 16), false).getCount());
+            IItemHandler enabled = level.getCapability(Capabilities.ItemHandler.BLOCK, ioPos, Direction.DOWN);
+            assertTrue(enabled.insertItem(0, new ItemStack(Items.GOLD_INGOT, 16), false).isEmpty());
+            CanonicalKey gold = key(new ItemStack(Items.GOLD_INGOT), server);
+            assertEquals(16L, StorageService.current().engine().getAmount(id, gold).amount());
+            return null;
         });
-        assertTrue(accepted >= 0 && accepted <= 5, "finite rate accepted " + accepted);
-        CanonicalKey gold = onServerChecked(server, () -> key(new ItemStack(Items.GOLD_INGOT), server));
-        assertEquals(accepted, onServerChecked(server, () -> StorageService.current().engine().getAmount(id, gold).amount()));
-        if (accepted < 5) {
-            Thread.sleep(100L);
-            accepted = onServerChecked(server, () -> {
-                IItemHandler handler = overworld(server).getCapability(Capabilities.ItemHandler.BLOCK, ioPos, Direction.UP);
-                ItemStack remainder = handler.insertItem(0, new ItemStack(Items.GOLD_INGOT, 16), false);
-                return 16 - remainder.getCount();
-            });
-        }
-        final int firstAccepted = accepted;
-        assertTrue(firstAccepted <= 5);
         // Now enable active output of all stored types into a chest on the configured face.
         runOnServer(server, () -> {
             ServerLevel level = overworld(server);
             level.setBlockAndUpdate(chestPos, Blocks.CHEST.defaultBlockState());
             IoPortSettings settings = new IoPortSettings();
-            settings.inputEnabled = true;
-            settings.outputEnabled = true;
             settings.outputSpeed = -1L;
-            settings.targetFace = "east";
-            settings.selector = SelectorNode.all();
+            settings.face("east").outputEnabled = true;
+            settings.face("east").filter.setSearch("*");
             io.runtime().applySettings(settings);
         });
         await(server, "iron delivered to chest", () -> {
@@ -443,13 +429,10 @@ class GameFeaturesTest {
             // only that type. The active output loop must leave every unit in storage.
             StorageService.current().engine().insert(id, iron, 7L);
             IoPortSettings settings = new IoPortSettings();
-            settings.outputEnabled = true;
             settings.outputSpeed = -1L;
-            settings.targetFace = "east";
+            settings.face("east").outputEnabled = true;
             long remainingIron = StorageService.current().engine().getAmount(id, iron).amount();
-            long ironKeyId = StorageService.current().engine().snapshotTypes(id).stream()
-                    .filter(v -> v.itemId().equals("minecraft:iron_ingot")).findFirst().orElseThrow().keyId();
-            settings.selector = SelectorNode.type(ironKeyId);
+            settings.face("east").filter.row1.setSlot(0, new ItemStack(Items.IRON_INGOT));
             io.runtime().applySettings(settings);
             return remainingIron;
         });
@@ -592,23 +575,19 @@ class GameFeaturesTest {
         onServer(server, () -> {
             ServerLevel level = overworld(server);
             IoPortSettings settings = new IoPortSettings();
-            settings.inputEnabled = false;
-            settings.outputEnabled = true;
-            settings.inputSpeed = 7L;
             settings.outputSpeed = 11L;
-            settings.targetFace = "south";
-            settings.selector = SelectorNode.all();
+            settings.face("up").enabled = false;
+            settings.face("south").outputEnabled = true;
+            settings.face("south").filter.setSearch("#c:ingots !#c:copper");
             io.runtime().applySettings(settings);
             StorageEngine engine = StorageService.current().engine();
             assertTrue(StorageService.current().flush(10_000L));
             String stored = engine.loadPort(portId).join().orElseThrow();
             IoPortSettings loaded = IoPortSettings.fromJson(stored);
-            assertEquals(false, loaded.inputEnabled);
-            assertEquals(true, loaded.outputEnabled);
-            assertEquals(7L, loaded.inputSpeed);
+            assertFalse(loaded.face("up").enabled);
+            assertTrue(loaded.face("south").outputEnabled);
             assertEquals(11L, loaded.outputSpeed);
-            assertEquals("south", loaded.targetFace);
-            assertEquals("all", loaded.selector.kind().name().toLowerCase());
+            assertEquals("#c:ingots !#c:copper", loaded.face("south").filter.search());
             var tag = io.saveWithFullMetadata(server.registryAccess());
             assertEquals(16, tag.getByteArray("PortId").length);
             assertFalse(tag.contains("selector"));
@@ -625,25 +604,26 @@ class GameFeaturesTest {
             return null;
         });
         await(server, "reloaded port runtime reads the same database row", () -> reloadedHolder[0] != null
-                && reloadedHolder[0].settingsLoaded && reloadedHolder[0].settings.selector != null
-                && reloadedHolder[0].settings.selector.kind() == SelectorNode.Kind.ALL
-                && "south".equals(reloadedHolder[0].settings.targetFace));
+                && reloadedHolder[0].settingsLoaded
+                && !reloadedHolder[0].settings.face("up").enabled
+                && reloadedHolder[0].settings.face("south").outputEnabled
+                && "#c:ingots !#c:copper".equals(reloadedHolder[0].settings.face("south").filter.search()));
         // The database row survives independently of the live runtime. Read it again and
         // confirm the reload path restores selector, speeds and face.
         onServer(server, () -> {
             String stored = StorageService.current().engine().loadPort(portId).join().orElseThrow();
             IoPortSettings loaded = IoPortSettings.fromJson(stored);
-            assertEquals("all", loaded.selector.kind().name().toLowerCase());
-            assertEquals("south", loaded.targetFace);
+            assertEquals("#c:ingots !#c:copper", loaded.face("south").filter.search());
+            assertTrue(loaded.face("up").inputEnabled);
             // Break the only main while the port remains in the world: no record deletion,
             // no stale attachment, input returns the whole offer.
             ServerLevel level = overworld(server);
             level.removeBlock(mainPos, false);
             StorageService.current().structures().invalidate(level.dimension());
             IItemHandler handler = level.getCapability(Capabilities.ItemHandler.BLOCK, ioPos, Direction.UP);
-            // Re-enable input for this check through the port row API.
+            // Input on the up face is enabled in the saved row; detached structure still refuses.
             IoPortSettings enabled = loaded.copy();
-            enabled.inputEnabled = true;
+            enabled.face("up").enabled = true;
             io.runtime().applySettings(enabled);
             // applySettings updates in-memory settings; capability uses current runtime.
             ItemStack remainder = handler.insertItem(0, new ItemStack(Items.IRON_INGOT, 5), false);
@@ -690,10 +670,9 @@ class GameFeaturesTest {
             }
             chest.setChanged();
             IoPortSettings settings = new IoPortSettings();
-            settings.outputEnabled = true;
             settings.outputSpeed = -1L;
-            settings.targetFace = "east";
-            settings.selector = SelectorNode.type(ironKeyId);
+            settings.face("east").outputEnabled = true;
+            settings.face("east").filter.setSearch("*minecraft:iron_ingot");
             io.runtime().applySettings(settings);
             return null;
         });
@@ -753,10 +732,9 @@ class GameFeaturesTest {
         });
         onServer(server, () -> {
             IoPortSettings settings = new IoPortSettings();
-            settings.outputEnabled = true;
             settings.outputSpeed = -1L;
-            settings.targetFace = "east";
-            settings.selector = SelectorNode.type(waterKeyId);
+            settings.face("east").outputEnabled = true;
+            settings.face("east").filter.setSearch("*minecraft:water_bucket");
             io.runtime().applySettings(settings);
             return null;
         });
@@ -781,10 +759,9 @@ class GameFeaturesTest {
             StorageEngine engine = StorageService.current().engine();
             assertTrue(engine.insert(record, iron, 5000L).ok());
             IoPortSettings settings = new IoPortSettings();
-            settings.outputEnabled = true;
             settings.outputSpeed = -1L;
-            settings.targetFace = "east";
-            settings.selector = SelectorNode.type(ironKeyId);
+            settings.face("east").outputEnabled = true;
+            settings.face("east").filter.setSearch("*minecraft:iron_ingot");
             io.runtime().applySettings(settings);
             io.runtime().tick();
             long remaining = engine.getAmount(record, iron).amount();
@@ -820,10 +797,9 @@ class GameFeaturesTest {
             long keyId = engine.snapshotTypes(record).stream().filter(v -> v.itemId().equals("minecraft:iron_ingot"))
                     .findFirst().orElseThrow().keyId();
             IoPortSettings settings = new IoPortSettings();
-            settings.outputEnabled = true;
             settings.outputSpeed = 10L;
-            settings.targetFace = "east";
-            settings.selector = SelectorNode.type(keyId);
+            settings.face("east").outputEnabled = true;
+            settings.face("east").filter.setSearch("*minecraft:iron_ingot");
             io.runtime().applySettings(settings);
             // Both explicit ticks happen in one server tick, so the allowance cannot refill
             // between them and unused allowance must not have been banked.
@@ -912,12 +888,10 @@ class GameFeaturesTest {
                 }
                 // Reconfigure each step to reset volatile backoff, then perform one bounded tick.
                 IoPortSettings settings = new IoPortSettings();
-                settings.outputEnabled = true;
                 settings.outputSpeed = random.nextBoolean() ? -1L : 37L;
-                settings.targetFace = "east";
-                settings.selector = random.nextInt(4) == 0 ? SelectorNode.all()
-                        : SelectorNode.or(List.of(SelectorNode.item("minecraft:iron_ingot"),
-                        SelectorNode.item("minecraft:gold_ingot")));
+                settings.face("east").outputEnabled = true;
+                settings.face("east").filter.setSearch(random.nextInt(4) == 0 ? "*"
+                        : "*minecraft:iron_ingot | *minecraft:gold_ingot");
                 io.runtime().applySettings(settings);
                 io.runtime().tick();
                 // Simulate a consumer taking some random target slot contents out of the system.
@@ -940,6 +914,55 @@ class GameFeaturesTest {
                         "gold conservation failed at step " + step);
                 assertTrue(storedIron >= 0 && storedGold >= 0 && modelIron >= 0 && modelGold >= 0);
             }
+            return null;
+        });
+    }
+
+    @Test
+    void twoOutputFacesUseIndependentClassificationsInTheSameTick(MinecraftServer server) throws Exception {
+        BlockPos mainPos = new BlockPos(180, 110, 180);
+        BlockPos ioPos = mainPos.east();
+        BlockPos eastChestPos = ioPos.east();
+        BlockPos northChestPos = ioPos.north();
+        RecordId record = onServerChecked(server, () -> {
+            ServerLevel level = overworld(server);
+            level.getChunkAt(mainPos);
+            for (int dx = -1; dx <= 3; dx++) {
+                for (int dz = -2; dz <= 1; dz++) {
+                    for (int dy = -1; dy <= 1; dy++) {
+                        level.setBlockAndUpdate(mainPos.offset(dx, dy, dz), Blocks.AIR.defaultBlockState());
+                    }
+                }
+            }
+            RecordId id = placeMain(level, mainPos);
+            level.setBlockAndUpdate(ioPos, ModBlocks.IO_BLOCK.get().defaultBlockState());
+            level.setBlockAndUpdate(eastChestPos, Blocks.CHEST.defaultBlockState());
+            level.setBlockAndUpdate(northChestPos, Blocks.CHEST.defaultBlockState());
+            return id;
+        });
+        IoBlockEntity io = onServerChecked(server, () -> (IoBlockEntity) overworld(server).getBlockEntity(ioPos));
+        await(server, "multi-face I/O settings loaded", () -> io.runtime() != null && io.runtime().settingsLoaded);
+        onServerChecked(server, () -> {
+            StorageEngine engine = StorageService.current().engine();
+            assertTrue(engine.insert(record, key(new ItemStack(Items.IRON_INGOT), server), 100L).ok());
+            assertTrue(engine.insert(record, key(new ItemStack(Items.GOLD_INGOT), server), 100L).ok());
+            IoPortSettings settings = new IoPortSettings();
+            settings.outputSpeed = -1L;
+            settings.face("east").outputEnabled = true;
+            settings.face("east").filter.setSearch("*minecraft:iron_ingot");
+            settings.face("north").outputEnabled = true;
+            settings.face("north").filter.setSearch("*minecraft:gold_ingot");
+            settings.face("south").outputEnabled = false;
+            io.runtime().applySettings(settings);
+            io.runtime().tick();
+            ChestBlockEntity east = (ChestBlockEntity) overworld(server).getBlockEntity(eastChestPos);
+            ChestBlockEntity north = (ChestBlockEntity) overworld(server).getBlockEntity(northChestPos);
+            assertEquals(100L, chestCount(east, Items.IRON_INGOT));
+            assertEquals(0L, chestCount(east, Items.GOLD_INGOT));
+            assertEquals(100L, chestCount(north, Items.GOLD_INGOT));
+            assertEquals(0L, chestCount(north, Items.IRON_INGOT));
+            assertEquals(0L, engine.getAmount(record, key(new ItemStack(Items.IRON_INGOT), server)).amount());
+            assertEquals(0L, engine.getAmount(record, key(new ItemStack(Items.GOLD_INGOT), server)).amount());
             return null;
         });
     }

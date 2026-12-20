@@ -407,6 +407,13 @@ detail to verify in the I/O boundary spike; no slot ever exposes a stored type o
   inventory is deferred until later; if added, it is an optional mode on the same block under
   the same input allowance and tick budget, without changing the insert semantics above.
 
+> **ADR-028 amendment (current build):** each of the six faces is an independent endpoint.
+> Input is passive only, has no allowance/config ceiling and may be enabled per face. Output has
+> a per-face classification: whitelist rows and text form a positive union, blacklist rows veto,
+> empty selects nothing and bare `*` selects all. Output still pushes only concrete stacks and
+> each face retains bounded fair cursors, allowances and backoff. The older single-target and
+> input-speed wording below is historical.
+
 ### Output: only our I/O block chooses what to send
 
 The I/O block offers **no extraction or content-listing capability** to other mods. There is no

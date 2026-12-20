@@ -14,6 +14,6 @@ public final class ModCapabilities {
 
     public static void register(RegisterCapabilitiesEvent event) {
         event.registerBlockEntity(Capabilities.ItemHandler.BLOCK, ModBlockEntities.IO_BLOCK.get(),
-                (entity, side) -> new IoInputHandler(entity));
+                (entity, side) -> new IoInputHandler(entity, side));
     }
 }

@@ -102,7 +102,7 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
         Component searchHint = Component.translatable("terminal.search");
         searchBox = new HintedEditBox(font, layout.searchX(), layout.searchY(), TerminalLayout.SEARCH_WIDTH,
                 TerminalLayout.SEARCH_HEIGHT, searchHint, searchHint);
-        searchBox.setMaxLength(64);
+        searchBox.setMaxLength(com.ggrgg.simpleinfinistorage.search.SearchQuery.MAX_LENGTH);
         searchBox.setHint(searchHint);
         searchBox.setValue(searchText);
         searchBox.setResponder(value -> {

@@ -152,6 +152,11 @@ public final class SelectorNode {
         return kind == Kind.TYPE ? keyId : -1L;
     }
 
+    /** Item or tag id for the simple ITEM/TAG kinds, otherwise null. Used by v1 migration. */
+    public String selectorId() {
+        return kind == Kind.ITEM || kind == Kind.TAG ? id : null;
+    }
+
     public boolean matches(Directory.Entry entry, String itemId, SelectorContext context) {
         return switch (kind) {
             case ALL -> true;

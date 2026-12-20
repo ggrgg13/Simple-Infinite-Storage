@@ -5,6 +5,7 @@ import com.ggrgg.simpleinfinistorage.runtime.StorageService;
 import com.ggrgg.simpleinfinistorage.storage.PortId;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.ItemStack;
@@ -93,11 +94,11 @@ public final class IoBlockEntity extends BlockEntity {
     }
 
     @Nullable
-    public ItemStack acceptAutomationInput(ItemStack offered, boolean simulate) {
+    public ItemStack acceptAutomationInput(Direction face, ItemStack offered, boolean simulate) {
         IoService.IoRuntime currentRuntime = runtime();
         if (currentRuntime == null) {
             return offered;
         }
-        return currentRuntime.acceptInput(offered, simulate);
+        return currentRuntime.acceptInput(face, offered, simulate);
     }
 }

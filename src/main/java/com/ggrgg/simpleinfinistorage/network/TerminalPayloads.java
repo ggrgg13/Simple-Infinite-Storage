@@ -40,12 +40,12 @@ public final class TerminalPayloads {
                 (buffer, value) -> {
                     buffer.writeLong(value.sessionId());
                     buffer.writeVarInt(value.requestId());
-                    buffer.writeUtf(value.search(), 128);
+                    buffer.writeUtf(value.search(), 512);
                     buffer.writeVarInt(value.sort());
                     buffer.writeBoolean(value.ascending());
                     buffer.writeVarInt(value.firstRow());
                 },
-                buffer -> new Query(buffer.readLong(), buffer.readVarInt(), buffer.readUtf(128), buffer.readVarInt(),
+                buffer -> new Query(buffer.readLong(), buffer.readVarInt(), buffer.readUtf(512), buffer.readVarInt(),
                         buffer.readBoolean(), buffer.readVarInt()));
 
         @Override

@@ -1,8 +1,9 @@
 package com.ggrgg.simpleinfinistorage.io;
 
-import java.util.IdentityHashMap;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -15,10 +16,9 @@ import com.ggrgg.simpleinfinistorage.runtime.structure.StructureService;
 import com.ggrgg.simpleinfinistorage.storage.AmountResult;
 import com.ggrgg.simpleinfinistorage.storage.CanonicalKey;
 import com.ggrgg.simpleinfinistorage.storage.IoPortSettings;
-import com.ggrgg.simpleinfinistorage.storage.OperationStatus;
+import com.ggrgg.simpleinfinistorage.storage.OutputClassification;
 import com.ggrgg.simpleinfinistorage.storage.PortId;
 import com.ggrgg.simpleinfinistorage.storage.RecordId;
-import com.ggrgg.simpleinfinistorage.storage.SelectorNode;
 import com.ggrgg.simpleinfinistorage.storage.StorageEngine;
 
 import net.minecraft.core.BlockPos;
@@ -38,9 +38,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Owns loaded I/O blocks. Input is an unconditional insert-only acceptance under a per-tick
- * allowance; output is our own bounded active loop. Neither path exposes stored types to other
- * mods. Only loaded, validly attached ports do work; idle ports do no inventory work.
+ * Owns loaded I/O blocks. Each of the six faces is an independent endpoint: enabled faces accept
+ * external inserts passively with no item-rate allowance, and enabled output faces each run our
+ * own fair, bounded push loop using their own classification. No path exposes stored types or
+ * extraction to other mods.
  */
 public final class IoService implements StorageService.ServerTicker {
     private static final Logger LOGGER = LoggerFactory.getLogger("SimpleInfiniteStorage/IO");
@@ -75,10 +76,8 @@ public final class IoService implements StorageService.ServerTicker {
         settingsSessions.clear();
     }
 
-    /** Resolves the settings of a port row for the settings UI. */
     public IoPortSettings settingsForUi(IoBlockEntity entity) {
-        IoRuntime runtime = runtimeFor(entity);
-        return runtime.settings.copy();
+        return runtimeFor(entity).settings.copy();
     }
 
     public void updateSettings(IoBlockEntity entity, IoPortSettings settings) {
@@ -87,17 +86,13 @@ public final class IoService implements StorageService.ServerTicker {
         }
     }
 
-    /** Opens the settings editor for the I/O block at {@code pos}. */
-    public void openSettings(net.minecraft.server.level.ServerPlayer player,
-                             net.minecraft.server.level.ServerLevel level, BlockPos pos) {
+    public void openSettings(ServerPlayer player, ServerLevel level, BlockPos pos) {
         if (level.getBlockEntity(pos) instanceof IoBlockEntity entity) {
-            // Filled by the I/O settings protocol below; kept as one validated entry point.
             openSettingsSession(player, level, entity);
         }
     }
 
-    private void openSettingsSession(net.minecraft.server.level.ServerPlayer player,
-                                     net.minecraft.server.level.ServerLevel level, IoBlockEntity entity) {
+    private void openSettingsSession(ServerPlayer player, ServerLevel level, IoBlockEntity entity) {
         IoRuntime runtime = runtimeFor(entity);
         Runnable open = () -> {
             ServerPlayer online = server.getPlayerList().getPlayer(player.getUUID());
@@ -107,8 +102,8 @@ public final class IoService implements StorageService.ServerTicker {
             long sessionId = java.util.concurrent.ThreadLocalRandom.current().nextLong();
             settingsSessions.put(player.getUUID(), new IoUiSession(sessionId, level.dimension().location().toString(),
                     entity.getBlockPos().immutable()));
-            PacketDistributor.sendToPlayer(online, new com.ggrgg.simpleinfinistorage.network.IoPayloads.Open(sessionId,
-                    runtime.settings.toJson()));
+            PacketDistributor.sendToPlayer(online, new com.ggrgg.simpleinfinistorage.network.IoPayloads.Open(
+                    sessionId, runtime.settings.toJson()));
         };
         if (runtime.settingsLoaded) {
             open.run();
@@ -134,8 +129,8 @@ public final class IoService implements StorageService.ServerTicker {
         }
         try {
             IoPortSettings parsed = IoPortSettings.fromJson(payload.settingsJson());
-            if (parsed.inputSpeed < -1L || parsed.outputSpeed < -1L) {
-                throw new IllegalArgumentException("speed must be -1 or non-negative");
+            if (parsed.outputSpeed < -1L) {
+                throw new IllegalArgumentException("output speed must be -1 or non-negative");
             }
             updateSettings(entity, parsed);
             PacketDistributor.sendToPlayer(player, new com.ggrgg.simpleinfinistorage.network.IoPayloads.Notice(
@@ -182,14 +177,14 @@ public final class IoService implements StorageService.ServerTicker {
         }
     }
 
-    private static long effectiveLimit(long portSpeed, long configMax) {
+    private static long effectiveOutputLimit(long portSpeed, long configMax) {
         if (configMax >= 0L) {
             return portSpeed < 0L ? configMax : Math.min(portSpeed, configMax);
         }
         return portSpeed < 0L ? -1L : portSpeed;
     }
 
-    /** Per-block volatile state. Rate allowances and cursors are intentionally not persisted. */
+    /** Per-block volatile state. Allowances and cursors are intentionally not persisted. */
     public final class IoRuntime {
         final IoBlockEntity entity;
         final PortId portId;
@@ -199,17 +194,22 @@ public final class IoService implements StorageService.ServerTicker {
         int loadCooldown;
         boolean loadFailureLogged;
         boolean invalidSettingsLogged;
-        long allowanceTick = Long.MIN_VALUE;
-        long inputRemaining;
-        long outputRemaining;
-        int scanIndex;
         int backoffTicks;
         int failures;
+        final EnumMap<Direction, FaceRuntime> faceStates = new EnumMap<>(Direction.class);
         final List<Runnable> loadWaiters = new ArrayList<>();
 
         IoRuntime(IoBlockEntity entity) {
             this.entity = entity;
             this.portId = entity.portId();
+            resetFaceStates();
+        }
+
+        private void resetFaceStates() {
+            faceStates.clear();
+            for (Direction direction : Direction.values()) {
+                faceStates.put(direction, new FaceRuntime());
+            }
         }
 
         void unregister() {
@@ -221,7 +221,7 @@ public final class IoService implements StorageService.ServerTicker {
             this.settingsLoaded = true;
             this.backoffTicks = 0;
             this.failures = 0;
-            this.allowanceTick = Long.MIN_VALUE;
+            resetFaceStates();
             StorageEngine engine = service.engine();
             if (engine != null && !engine.savePort(portId, settings.toJson())) {
                 LOGGER.warn("could not queue port settings for {}", portId);
@@ -233,14 +233,22 @@ public final class IoService implements StorageService.ServerTicker {
                 scheduleLoad();
                 return;
             }
-            if (!settings.outputEnabled || settings.selector == null) {
-                return;
-            }
             if (backoffTicks > 0) {
                 backoffTicks--;
                 return;
             }
-            tickOutput();
+            for (Direction direction : Direction.values()) {
+                IoPortSettings.FaceSettings face = settings.face(direction.getName());
+                if (!face.enabled || !face.outputEnabled) {
+                    continue;
+                }
+                FaceRuntime state = faceStates.get(direction);
+                if (state.backoffTicks > 0) {
+                    state.backoffTicks--;
+                    continue;
+                }
+                tickOutput(direction, face, state);
+            }
         }
 
         private void scheduleLoad() {
@@ -270,6 +278,7 @@ public final class IoService implements StorageService.ServerTicker {
                     }
                     return;
                 }
+                boolean needsSave = loaded.isEmpty();
                 if (loaded.isPresent()) {
                     try {
                         settings = IoPortSettings.fromJson(loaded.get());
@@ -284,12 +293,14 @@ public final class IoService implements StorageService.ServerTicker {
                     }
                 } else {
                     settings = new IoPortSettings();
-                    if (!engine.savePort(portId, settings.toJson())) {
-                        loadCooldown = 20;
-                        return;
-                    }
                 }
+                resetFaceStates();
                 settingsLoaded = true;
+                if (needsSave && !engine.savePort(portId, settings.toJson())) {
+                    settingsLoaded = false;
+                    loadCooldown = 20;
+                    return;
+                }
                 loadFailureLogged = false;
                 invalidSettingsLogged = false;
                 List<Runnable> waiters = new ArrayList<>(loadWaiters);
@@ -304,27 +315,20 @@ public final class IoService implements StorageService.ServerTicker {
             }));
         }
 
-        private void ensureAllowance() {
-            if (allowanceTick == currentTick) {
-                return;
-            }
-            allowanceTick = currentTick;
-            long inputCap = effectiveLimit(settings.inputSpeed, ModConfig.MAX_INPUT_SPEED.get());
-            long outputCap = effectiveLimit(settings.outputSpeed, ModConfig.MAX_OUTPUT_SPEED.get());
-            inputRemaining = inputCap < 0L ? Long.MAX_VALUE : inputCap;
-            outputRemaining = outputCap < 0L ? Long.MAX_VALUE : outputCap;
-        }
-
-        /** Called by the insert-only capability. Returns only the unaccepted remainder stack. */
-        public ItemStack acceptInput(ItemStack offered, boolean simulate) {
-            if (offered == null || offered.isEmpty() || !server.isSameThread()) {
+        /**
+         * Called by a face's insert-only capability. No allowance is consumed: passive input has
+         * no speed limit, and engine overflow/readiness checks decide the accepted remainder.
+         */
+        public ItemStack acceptInput(Direction faceDirection, ItemStack offered, boolean simulate) {
+            if (offered == null || offered.isEmpty() || faceDirection == null || !server.isSameThread()) {
                 return offered;
             }
             if (!settingsLoaded) {
                 scheduleLoad();
                 return offered;
             }
-            if (!settings.inputEnabled) {
+            IoPortSettings.FaceSettings face = settings.face(faceDirection.getName());
+            if (!face.enabled || !face.inputEnabled) {
                 return offered;
             }
             StorageEngine engine = service.engine();
@@ -340,12 +344,7 @@ public final class IoService implements StorageService.ServerTicker {
                     && engine.loadRecord(recordId) != StorageEngine.State.READY) {
                 return offered;
             }
-            ensureAllowance();
-            long allowance = inputRemaining;
-            if (allowance <= 0L) {
-                return offered;
-            }
-            int requested = (int) Math.min(offered.getCount(), allowance);
+            int requested = offered.getCount();
             CanonicalKey key;
             try {
                 key = ItemKeyCodec.encode(offered, server.registryAccess());
@@ -358,24 +357,21 @@ public final class IoService implements StorageService.ServerTicker {
             if (!result.ok() || result.accepted() <= 0L) {
                 return offered;
             }
-            long accepted = Math.min(requested, result.accepted());
-            if (!simulate) {
-                if (inputRemaining != Long.MAX_VALUE) {
-                    inputRemaining -= accepted;
-                }
-            }
-            int remainder = offered.getCount() - (int) accepted;
+            int accepted = (int) Math.min(requested, result.accepted());
+            int remainder = requested - accepted;
             return remainder <= 0 ? ItemStack.EMPTY : offered.copyWithCount(remainder);
         }
 
-        private StructureService.Attachment attachment() {
-            if (entity.getLevel() instanceof ServerLevel level) {
-                return service.structures().resolveAttachment(level, entity.getBlockPos());
+        private void ensureOutputAllowance(FaceRuntime state) {
+            if (state.allowanceTick == currentTick) {
+                return;
             }
-            return StructureService.Attachment.UNATTACHED;
+            state.allowanceTick = currentTick;
+            long cap = effectiveOutputLimit(settings.outputSpeed, ModConfig.MAX_OUTPUT_SPEED.get());
+            state.outputRemaining = cap < 0L ? Long.MAX_VALUE : cap;
         }
 
-        private void tickOutput() {
+        private void tickOutput(Direction direction, IoPortSettings.FaceSettings face, FaceRuntime state) {
             StorageEngine engine = service.engine();
             if (engine == null || !(entity.getLevel() instanceof ServerLevel level)) {
                 return;
@@ -389,70 +385,60 @@ public final class IoService implements StorageService.ServerTicker {
                 engine.loadRecord(recordId);
                 return;
             }
-            ensureAllowance();
-            if (outputRemaining <= 0L) {
+            ensureOutputAllowance(state);
+            if (state.outputRemaining <= 0L) {
                 return;
             }
-            Direction direction = Direction.byName(settings.targetFace);
-            if (direction == null) {
-                return;
-            }
-            BlockPos targetPos = entity.getBlockPos().relative(direction);
-            IItemHandler target = level.getCapability(Capabilities.ItemHandler.BLOCK, targetPos, direction.getOpposite());
-            SelectorNode selector = settings.selector;
-            GameSelectorContext context = new GameSelectorContext();
+            OutputClassification classification = face.filter;
+            classification.query();
             int typeCount = engine.typeCount(recordId);
             if (typeCount <= 0) {
                 return;
             }
-            boolean exact = selector.kind() == SelectorNode.Kind.TYPE;
+            BlockPos targetPos = entity.getBlockPos().relative(direction);
+            IItemHandler target = level.getCapability(Capabilities.ItemHandler.BLOCK, targetPos, direction.getOpposite());
             long deliveredThisTick = 0L;
             int offers = 0;
             int scanned = 0;
             boolean refused = false;
-            while (offers < MAX_TARGET_OFFERS_PER_TICK && outputRemaining > 0L) {
+            while (offers < MAX_TARGET_OFFERS_PER_TICK && state.outputRemaining > 0L) {
                 StorageEngine.TypeView candidate = null;
-                if (exact) {
-                    candidate = engine.typeView(recordId, selector.exactKeyId());
-                    if (candidate == null || candidate.amount() <= 0L) {
-                        break;
+                byte[] candidateBytes = null;
+                ItemStack unit = null;
+                while (scanned < MAX_SCAN_PER_TICK) {
+                    if (state.scanIndex >= typeCount) {
+                        state.scanIndex = 0;
                     }
-                } else {
-                    while (scanned < MAX_SCAN_PER_TICK) {
-                        if (scanIndex >= typeCount) {
-                            scanIndex = 0;
-                        }
-                        int index = scanIndex++;
-                        scanned++;
-                        StorageEngine.TypeView view = engine.typeAt(recordId, index);
-                        if (view != null && engine.matchesSelector(recordId, view.keyId(), selector, context)) {
-                            candidate = view;
-                            break;
-                        }
+                    int index = state.scanIndex++;
+                    scanned++;
+                    StorageEngine.TypeView view = engine.typeAt(recordId, index);
+                    if (view == null) {
+                        continue;
                     }
-                    if (candidate == null) {
-                        break;
+                    byte[] bytes = engine.cachedKey(view.keyId());
+                    if (bytes == null) {
+                        engine.prefetchKey(view.keyId());
+                        continue;
                     }
+                    Optional<ItemStack> decoded = ItemKeyCodec.decode(bytes, server.registryAccess());
+                    if (decoded.isEmpty()) {
+                        // Opaque unresolvable keys are preserved, never materialised or deleted.
+                        continue;
+                    }
+                    ItemStack decodedUnit = decoded.get();
+                    decodedUnit.setCount(1);
+                    if (!classification.matches(decodedUnit, view.keyId())) {
+                        continue;
+                    }
+                    candidate = view;
+                    candidateBytes = bytes;
+                    unit = decodedUnit;
+                    break;
                 }
-                byte[] bytes = engine.cachedKey(candidate.keyId());
-                if (bytes == null) {
-                    engine.prefetchKey(candidate.keyId());
-                    if (exact) {
-                        break;
-                    }
-                    continue;
+                if (candidate == null) {
+                    break;
                 }
-                Optional<ItemStack> decoded = ItemKeyCodec.decode(bytes, server.registryAccess());
-                if (decoded.isEmpty()) {
-                    // Opaque unresolvable keys are preserved, never materialised or deleted.
-                    if (exact) {
-                        break;
-                    }
-                    continue;
-                }
-                ItemStack unit = decoded.get();
-                unit.setCount(1);
-                long availableUnits = Math.min(candidate.amount(), outputRemaining);
+                long availableUnits = Math.min(candidate.amount(), state.outputRemaining);
                 int offerCount = (int) Math.min(unit.getMaxStackSize(), availableUnits);
                 if (offerCount <= 0) {
                     break;
@@ -466,12 +452,9 @@ public final class IoService implements StorageService.ServerTicker {
                 int simulated = simulatedInsertion(target, offer);
                 if (simulated <= 0) {
                     refused = true;
-                    if (exact) {
-                        break;
-                    }
                     continue;
                 }
-                CanonicalKey key = new CanonicalKey(bytes, candidate.itemId());
+                CanonicalKey key = new CanonicalKey(candidateBytes, candidate.itemId());
                 AmountResult extracted = engine.extract(recordId, key, simulated, false);
                 if (!extracted.ok() || extracted.amount() <= 0L) {
                     break;
@@ -489,24 +472,24 @@ public final class IoService implements StorageService.ServerTicker {
                 }
                 if (delivered > 0) {
                     deliveredThisTick += delivered;
-                    if (outputRemaining != Long.MAX_VALUE) {
-                        outputRemaining -= delivered;
+                    if (state.outputRemaining != Long.MAX_VALUE) {
+                        state.outputRemaining -= delivered;
                     }
-                    failures = 0;
+                    state.failures = 0;
                 } else {
                     refused = true;
-                    if (exact) {
-                        break;
-                    }
                 }
             }
             if (deliveredThisTick == 0L) {
-                failures++;
-                if (failures >= 3) {
-                    backoffTicks = Math.min(200, 1 << Math.min(failures - 3, 7));
+                state.failures++;
+                if (state.failures >= 3) {
+                    state.backoffTicks = Math.min(200, 1 << Math.min(state.failures - 3, 7));
                 }
             } else {
-                failures = 0;
+                state.failures = 0;
+            }
+            if (refused && deliveredThisTick == 0L) {
+                LOGGER.debug("I/O port {} face {} found no acceptable target slot this pass", portId, direction);
             }
         }
 
@@ -530,11 +513,18 @@ public final class IoService implements StorageService.ServerTicker {
                     }
                 }
             } catch (RuntimeException e) {
-                // A misbehaving target must not eat items: treat the uninserted offer as remainder.
                 LOGGER.warn("output target threw during insertion; remainder will be returned to storage: {}",
                         e.toString());
             }
             return remaining;
         }
+    }
+
+    private static final class FaceRuntime {
+        int scanIndex;
+        int backoffTicks;
+        int failures;
+        long allowanceTick = Long.MIN_VALUE;
+        long outputRemaining;
     }
 }

@@ -130,26 +130,30 @@ class SelectorNodeTest {
     }
 
     @Test
-    void portSettingsRoundTripAndRefuseUnknownVersions() {
+    void portSettingsRoundTripMigrateV1AndRefuseUnknownVersions() {
         IoPortSettings settings = new IoPortSettings();
-        settings.inputEnabled = false;
-        settings.outputEnabled = true;
-        settings.inputSpeed = 32L;
-        settings.outputSpeed = -1L;
-        settings.targetFace = "east";
-        settings.selector = SelectorNode.all();
+        settings.outputSpeed = 17L;
+        settings.face("up").enabled = false;
+        settings.face("east").outputEnabled = true;
+        settings.face("east").filter.setSearch("#c:ingots !#c:copper");
         IoPortSettings restored = IoPortSettings.fromJson(settings.toJson());
-        assertFalse(restored.inputEnabled);
-        assertTrue(restored.outputEnabled);
-        assertEquals(32L, restored.inputSpeed);
-        assertEquals(-1L, restored.outputSpeed);
-        assertEquals("east", restored.targetFace);
-        assertEquals("all", restored.selector.kind().name().toLowerCase());
+        assertFalse(restored.face("up").enabled);
+        assertTrue(restored.face("east").outputEnabled);
+        assertTrue(restored.face("north").inputEnabled);
+        assertEquals(17L, restored.outputSpeed);
+        assertEquals("#c:ingots !#c:copper", restored.face("east").filter.search());
+
+        String legacy = "{\"version\":1,\"inputEnabled\":false,\"outputEnabled\":true,\"inputSpeed\":32,"
+                + "\"outputSpeed\":17,\"targetFace\":\"east\",\"selector\":{\"kind\":\"all\"}}";
+        IoPortSettings migrated = IoPortSettings.fromJson(legacy);
+        assertFalse(migrated.face("up").inputEnabled);
+        assertTrue(migrated.face("east").outputEnabled);
+        assertEquals(17L, migrated.outputSpeed);
+        assertEquals("*", migrated.face("east").filter.search());
+        assertFalse(migrated.face("west").outputEnabled);
+
         var json = JsonParser.parseString(settings.toJson()).getAsJsonObject();
-        json.addProperty("version", 2);
-        assertThrows(IllegalArgumentException.class, () -> IoPortSettings.fromJson(json.toString()));
-        json.addProperty("version", 1);
-        json.addProperty("targetFace", "sideways");
+        json.addProperty("version", 99);
         assertThrows(IllegalArgumentException.class, () -> IoPortSettings.fromJson(json.toString()));
     }
 

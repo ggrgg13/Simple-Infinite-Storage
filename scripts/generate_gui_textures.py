@@ -28,7 +28,7 @@ W, H = 214, 286
 BODY_X, BODY_W = 24, 190
 CELL = 18
 STORAGE_ROWS = 7
-IO_W, IO_H = 320, 210
+IO_W, IO_H = 320, 328
 
 
 def slot(draw, item_x, item_y):
@@ -60,13 +60,23 @@ def draw_container_body(draw, x0, width, height):
 
 
 def generate_io():
-    """Plain light container behind the I/O port editor; widgets are vanilla controls."""
+    """I/O port editor: vanilla grey body, permanently visible face panel, ghost rows and inventory."""
     image = Image.new("RGBA", (IO_W, IO_H), TRANSPARENT)
     draw = ImageDraw.Draw(image)
     draw_container_body(draw, 0, IO_W, IO_H)
-    # A subtle recessed groove separates the action buttons from the read-only limits.
-    draw.line((12, 174, IO_W - 13, 174), fill=SHADOW)
-    draw.line((12, 175, IO_W - 13, 175), fill=WHITE)
+    # Recessed upright groove separates the permanent face selector from its main panel.
+    draw.line((70, 24, 70, 86), fill=SHADOW)
+    draw.line((71, 24, 71, 86), fill=WHITE)
+    # Two rows of nine ghost targets; widgets and row toggles are drawn at runtime.
+    for y in (94, 136):
+        for col in range(9):
+            slot(draw, 79 + col * 18, y)
+    # The lower player-inventory block is a drag source, never modified by this editor.
+    for row in range(3):
+        for col in range(9):
+            slot(draw, 79 + col * 18, 246 + row * 18)
+    for col in range(9):
+        slot(draw, 79 + col * 18, 306)
     IO_OUT.parent.mkdir(parents=True, exist_ok=True)
     image.save(IO_OUT)
     print(f"wrote {IO_OUT} ({IO_W}x{IO_H})")

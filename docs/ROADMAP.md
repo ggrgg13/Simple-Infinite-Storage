@@ -470,6 +470,11 @@ deletes the record. Automation-crafted copy bursts are covered in ENG-07.
 
 ## Phase 6 — I/O block: the sole automation gateway
 
+> **Current amendment (ADR-028):** the gateway now has six independent faces, passive input
+> with no speed limit, and per-face visual output classification (two ghost rows plus an
+> AE-style text expression). The older single-target/JSON-editor wording below is historical;
+> legacy rows are migrated. Automated coverage passes; live JEI drag and visual checks remain todo.
+
 **Goal:** other mods can reliably use the storage without the main block ever being exposed.
 Only starts after the main block is verified. Uses the accepted semantics ADR-021 (input) and
 ADR-022 (output); depends on SPD-03 and the accepted first-version selector scope.
@@ -491,7 +496,7 @@ while I/O remains, reload, settings survive block reload via port row, and neith
 nor filter lists live in I/O block entity NBT.
 
 ### AUT-02 · Input: unconditional insert-only endpoint — **M**
-- [x] **Status** — done (2026-12: real hopper, new/existing types, max-stack-1, Long.MAX refusal, finite-rate partial and no-extract covered)
+- [x] **Status** — done (2026-12: real hopper, new/existing types, max-stack-1, Long.MAX refusal and no-extract covered; ADR-028 removes the input allowance and adds per-face enable/input and six-face passive acceptance)
 
 Implement ADR-021: an automatable insert-only surface on the I/O block that lets hoppers/pipes
 push any stack into the attached record with no filter, under the exact complete identity.
@@ -509,7 +514,7 @@ change; no external caller can read or extract a stored type; nothing is voided,
 acknowledged into a void.
 
 ### AUT-03 · Output engine: target acceptance, delivery and tick safety — **L**
-- [ ] **Status** — todo (chest accept/partial/full refusal, unstackable delivery, removal/replacement, finite-rate no-banking, 16-offer tick budget and 250-step random conservation pass; hopper/modded target variants remain unverified)
+- [ ] **Status** — todo (chest accept/partial/full refusal, unstackable delivery, removal/replacement, finite-rate no-banking, per-face independent allowance/cursor, two-face output in one tick, 16-offer tick budget and 250-step random conservation pass; hopper/modded target variants and visual/JEI runtime remain unverified)
 
 Implement the active output loop of ADR-022 over a selector result. For each candidate it
 offers a concrete stack to the configured target inventory and learns only whether the target
@@ -528,7 +533,7 @@ full, refuse all, max-stack-1 items and target removed mid-transfer; items conse
 hostage beyond the work budget; rate limit honoured; default unlimited still bounded per tick.
 
 ### AUT-04 · Built-in output selectors: single, all, tag, list, composite — **M**
-- [x] **Status** — done (2026-12; unit corpus + versioned port JSON round-trip)
+- [x] **Status** — done (2026-12; unit corpus + versioned port JSON round-trip). ADR-028 replaces the user-facing JSON selector with visual ghost rows and shared AE-style text; see AUT-03/ADR-028 for new verification.
 
 Implement the first-version selector model accepted in Q-16/ADR-022: single exact stored type
 (components included); all stored types; by live item tag; by explicit item/tag/type list with

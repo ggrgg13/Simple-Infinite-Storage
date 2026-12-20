@@ -61,6 +61,7 @@ public final class TerminalService implements StorageService.ServerTicker {
         final Session session;
         final int requestId;
         final String search;
+        final com.ggrgg.simpleinfinistorage.search.SearchQuery searchQuery;
         final int sort;
         final boolean ascending;
         final int requestedFirstRow;
@@ -74,6 +75,7 @@ public final class TerminalService implements StorageService.ServerTicker {
             this.session = session;
             this.requestId = requestId;
             this.search = search;
+            this.searchQuery = com.ggrgg.simpleinfinistorage.search.SearchQuery.parse(search);
             this.sort = sort;
             this.ascending = ascending;
             this.requestedFirstRow = requestedFirstRow;
@@ -311,9 +313,9 @@ public final class TerminalService implements StorageService.ServerTicker {
         if (session == null) {
             return;
         }
-        String search = payload.search() == null ? "" : payload.search().trim().toLowerCase(Locale.ROOT);
-        if (search.length() > 64) {
-            search = search.substring(0, 64);
+        String search = payload.search() == null ? "" : payload.search();
+        if (search.length() > com.ggrgg.simpleinfinistorage.search.SearchQuery.MAX_LENGTH) {
+            search = search.substring(0, com.ggrgg.simpleinfinistorage.search.SearchQuery.MAX_LENGTH);
         }
         int sort = Math.max(0, Math.min(2, payload.sort()));
         int firstRow = Math.max(0, Math.min(10_000_000, payload.firstRow()));
@@ -353,7 +355,15 @@ public final class TerminalService implements StorageService.ServerTicker {
             return;
         }
         List<StorageEngine.TypeView> snapshot = engine.snapshotTypes(session.recordId);
-        boolean scanAll = !search.isEmpty() || sort == 0;
+        com.ggrgg.simpleinfinistorage.search.SearchQuery searchQuery;
+        try {
+            searchQuery = com.ggrgg.simpleinfinistorage.search.SearchQuery.parse(search);
+        } catch (IllegalArgumentException e) {
+            session.query = null;
+            sendPage(player, session, requestId, StorageEngine.State.READY.ordinal(), 0, 0, List.of());
+            return;
+        }
+        boolean scanAll = !searchQuery.isEmpty() || sort == 0;
         QueryJob job = new QueryJob(session, requestId, search, sort, ascending, firstRow, scanAll, snapshot);
         session.query = job;
         if (scanAll) {
@@ -420,7 +430,10 @@ public final class TerminalService implements StorageService.ServerTicker {
                     : ItemKeyCodec.decode(bytes, server.registryAccess());
             String name = decoded.map(stack -> stack.getHoverName().getString().toLowerCase(Locale.ROOT))
                     .orElse(view.itemId());
-            if (job.search.isEmpty() || name.contains(job.search) || view.itemId().toLowerCase(Locale.ROOT).contains(job.search)) {
+            boolean matched = job.searchQuery.isEmpty() || (decoded.isPresent() && job.searchQuery.matches(
+                    com.ggrgg.simpleinfinistorage.search.ItemSearchFacts.forTerminal(decoded.get(),
+                            server.registryAccess())));
+            if (matched) {
                 job.matched.add(new NameRow(view.keyId(), view.amount(), view.itemId(), name));
             }
         }

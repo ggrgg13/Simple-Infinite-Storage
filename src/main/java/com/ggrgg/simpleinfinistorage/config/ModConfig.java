@@ -7,7 +7,6 @@ public final class ModConfig {
     public static final ModConfigSpec SPEC;
     public static final ModConfigSpec.BooleanValue COPYING_ENABLED;
     public static final ModConfigSpec.BooleanValue STRICT_DURABILITY;
-    public static final ModConfigSpec.LongValue MAX_INPUT_SPEED;
     public static final ModConfigSpec.LongValue MAX_OUTPUT_SPEED;
 
     static {
@@ -21,9 +20,6 @@ public final class ModConfig {
                 .define("strictDurability", false);
         builder.pop();
         builder.push("automation");
-        MAX_INPUT_SPEED = builder
-                .comment("Config ceiling for input items per tick. -1 means unlimited; output is still tick-budgeted.")
-                .defineInRange("maxInputSpeed", -1L, -1L, Long.MAX_VALUE);
         MAX_OUTPUT_SPEED = builder
                 .comment("Config ceiling for output items per tick. -1 means unlimited; output is still tick-budgeted.")
                 .defineInRange("maxOutputSpeed", -1L, -1L, Long.MAX_VALUE);

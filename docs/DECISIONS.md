@@ -829,3 +829,59 @@ item id used by commands and recipe viewers, not the storage record id.
 Automated verification at this amendment: 56 tests green, including item tooltip id coverage
 and square-action geometry across rows 1–12. Live visual confirmation is still with the
 maintainer.
+
+---
+
+## ADR-028 · Six independent I/O faces, passive input and visual output classification
+
+**Status:** Accepted and implemented (maintainer design review, 2026-12). Supersedes the
+single-input/single-target and JSON-selector UI parts of ADR-021/ADR-022; their core
+non-readable-gateway and tick-budget rules remain.
+
+**Faces.** Version-2 port settings contain six independent endpoints (`up`, `down`, `north`,
+`east`, `south`, `west`), each with `enabled`, `inputEnabled`, `outputEnabled` and its own output
+classification. All enabled faces participate concurrently; output faces have independent
+allowances, cursors and backoff. `All on/off` changes only the six face masters, preserving each
+face's channel and classification configuration. Fresh ports enable passive input on all faces
+and disable output. Version-1 rows migrate: old input switches all faces, old output applies to its
+target face, and simple ALL/ITEM/TAG selectors become equivalent text terms; unsupported legacy
+compound selectors safely start empty and log a warning.
+
+**Input.** Input is only external push through an insert-only per-face capability. There is no
+pulling loop, no `inputSpeed`, no `maxInputSpeed` config and no per-tick input allowance. A
+disabled face or one with input off refuses everything; an enabled one accepts up to the engine's
+64-bit ceiling, remaining atomic and returning only the unaccepted remainder. Output speed remains
+a separate port-level allowance and each output tick stays bounded by the scan/offer budgets.
+
+**Output classification UI.** A persistent six-button vanilla-grey selector sits left of the main
+panel (top-centre Up; West/North/East; bottom-left Down, bottom-centre South). Clicking switches
+the main panel; selected outline and input/output markers expose all face states. The output
+section has two nine-slot ghost rows plus one text query. Ghosts come from dragging a player
+inventory prototype or optionally from JEI's typed ghost-handler API; the source stack is never
+consumed. Right-click clears a ghost. Each row independently toggles whitelist/blacklist,
+matching non-durability data components, and exact vanilla `minecraft:damage`. Count is ignored.
+JEI is compile-only optional; without it the same editor works from the player inventory.
+When the logical screen height is below 328 (for example GUI scale 4), the lower inventory drag
+strip is omitted so every control stays on screen; JEI ghost dragging remains available there.
+
+**Rule semantics.** Whitelist rows and the text expression form a positive union; blacklist rows
+are global vetoes applied after the union. Empty rows and an empty text expression contribute
+nothing; bare `*` explicitly selects all items. The text expression and terminal search share
+one parser: whitespace=AND, `|`=OR, leading `!`=NOT on the next term, higher precedence than AND,
+which is higher than OR. Terms are bare display name, `@mod`, `#tag`, `*item id`, `$tooltip`.
+`!` is our extension; pinned AE2 supports the other prefixes and precedence. Output expressions
+accept only server-stable `#`, `*`, `@modid`; bare names and `$tooltip` are terminal-only because
+they depend on language/client mods. Terminal `$` uses server-reconstructible tooltip text only.
+
+**Performance boundary.** Parsing happens on apply, never per candidate. Output scans remain
+budgeted and cursor-based per face, read only resident keys and decode concrete candidates;
+opaque keys are preserved. Exact ghost/ID/tag terms reuse item-id/composite-key lookups available
+in the directory; restrictive `*`/negation streams under the same budget instead of copying the
+whole matching set. Terminal queries remain incremental, debounced and cancellable. No benchmark
+claim is made yet beyond the existing bounded-loop tests.
+
+**Verification.** Automated suite: 63 tests green, including search precedence/negation and
+output-only validation, ghost NBT/durability/blacklist semantics and JSON round-trip, per-face
+passive input refusal, multi-face independent output in one tick, legacy row migration and
+conservation checks. Live JEI drag, visual layout and new-face interaction still need maintainer
+client verification.
