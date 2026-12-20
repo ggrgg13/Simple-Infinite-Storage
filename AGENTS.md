@@ -62,7 +62,7 @@ commit generated output, dev runs, database files or a broken build. Do not push
 
 The storage engine, main block terminal/crafting, administration commands and copying recipe,
 I/O port with built-in selectors, and Extender structure logic are implemented. The JUnit and
-embedded-server integration suite is green (64 tests). The terminal now uses a compact
+embedded-server integration suite is green (68 tests). The terminal now uses a compact
 caption-free vanilla container UI with a real 3x3 crafting grid, screen-height-adaptive
 scrollable viewport (1–12 rows), row scrolling and per-block preferences (ADR-027); ghost
 crafting is removed. Shaped recipes are
@@ -71,9 +71,16 @@ vanilla-grey non-blurred I/O settings editor are implemented (ADR-029). All thre
 stateless with no facing; the main block's top is an oak crafting lattice while its other five
 faces carry an oak-grain vortex, and Extender/I/O each share one texture on all six faces.
 Bound storage items show their 32-hex-digit database record id in the tooltip; fresh items have
-no id until placement. Per ADR-028 the I/O port has six independent faces, passive
-unlimited input, visual output classification (two ghost rows plus AE-style text) and optional
-JEI ghost dragging; output speed and tick budgets remain. Terminal manual testing is largely handed to the maintainer;
+no id until placement. Per ADR-028 the I/O port has six independent faces, passive unlimited
+input, visual output classification (two ghost rows plus AE-style text) and optional JEI ghost
+dragging; output speed and tick budgets remain. ADR-030 makes the save action a 20×20 original
+floppy-icon button with an Apply & Save tooltip (应用并保存 in zh_cn), restores the Extender's
+Chinese name, fixes real-inventory tooltips, and adds a persisted whole-port redstone mode
+(on -> off -> ignore) that overrides every face master on both input and output while keeping
+each face's input/output channel switches. All three blocks have oak-plank hardness 2.0,
+resistance 3.0, no tool requirement and belong to `minecraft:mineable/axe`; the main block's
+`particle` texture is explicit. Extender gives 8 per craft; I/O is three iron ingots around a
+storage block with a hopper below. Terminal manual testing is largely handed to the maintainer;
 remaining work includes third-party interaction-mod/pipe runtime checks, Linux/WSL execution
 and Q-18/Q-20. Do not treat unchecked roadmap items as delivered.
 

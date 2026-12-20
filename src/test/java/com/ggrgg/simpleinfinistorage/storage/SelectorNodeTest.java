@@ -133,6 +133,7 @@ class SelectorNodeTest {
     void portSettingsRoundTripMigrateV1AndRefuseUnknownVersions() {
         IoPortSettings settings = new IoPortSettings();
         settings.outputSpeed = 17L;
+        settings.redstoneMode = RedstoneMode.OFF;
         settings.face("up").enabled = false;
         settings.face("east").outputEnabled = true;
         settings.face("east").filter.setSearch("#c:ingots !#c:copper");
@@ -141,6 +142,7 @@ class SelectorNodeTest {
         assertTrue(restored.face("east").outputEnabled);
         assertTrue(restored.face("north").inputEnabled);
         assertEquals(17L, restored.outputSpeed);
+        assertEquals(RedstoneMode.OFF, restored.redstoneMode);
         assertEquals("#c:ingots !#c:copper", restored.face("east").filter.search());
 
         String legacy = "{\"version\":1,\"inputEnabled\":false,\"outputEnabled\":true,\"inputSpeed\":32,"
@@ -151,10 +153,50 @@ class SelectorNodeTest {
         assertEquals(17L, migrated.outputSpeed);
         assertEquals("*", migrated.face("east").filter.search());
         assertFalse(migrated.face("west").outputEnabled);
+        assertEquals(RedstoneMode.IGNORE, migrated.redstoneMode);
+
+        var legacyV2 = JsonParser.parseString(settings.toJson()).getAsJsonObject();
+        legacyV2.addProperty("version", 2);
+        legacyV2.remove("redstoneMode");
+        IoPortSettings migratedV2 = IoPortSettings.fromJson(legacyV2.toString());
+        assertEquals(RedstoneMode.IGNORE, migratedV2.redstoneMode);
+        assertEquals(RedstoneMode.OFF, IoPortSettings.fromJson(settings.toJson()).redstoneMode);
 
         var json = JsonParser.parseString(settings.toJson()).getAsJsonObject();
         json.addProperty("version", 99);
         assertThrows(IllegalArgumentException.class, () -> IoPortSettings.fromJson(json.toString()));
+        var missingMode = JsonParser.parseString(settings.toJson()).getAsJsonObject();
+        missingMode.remove("redstoneMode");
+        assertThrows(IllegalArgumentException.class, () -> IoPortSettings.fromJson(missingMode.toString()));
+        var badMode = JsonParser.parseString(settings.toJson()).getAsJsonObject();
+        badMode.addProperty("redstoneMode", "maybe");
+        assertThrows(IllegalArgumentException.class, () -> IoPortSettings.fromJson(badMode.toString()));
+    }
+
+    @Test
+    void redstoneModesCycleAndOverrideEveryFaceMasterWhenSelected() {
+        assertEquals(RedstoneMode.ON, RedstoneMode.IGNORE.next());
+        assertEquals(RedstoneMode.OFF, RedstoneMode.ON.next());
+        assertEquals(RedstoneMode.IGNORE, RedstoneMode.OFF.next());
+
+        // No effect ignores both signal and override; the configured face switch wins.
+        assertTrue(RedstoneMode.IGNORE.effectiveFaceEnabled(true, true));
+        assertTrue(RedstoneMode.IGNORE.effectiveFaceEnabled(true, false));
+        assertFalse(RedstoneMode.IGNORE.effectiveFaceEnabled(false, true));
+        assertFalse(RedstoneMode.IGNORE.effectiveFaceEnabled(false, false));
+
+        // On/Off override both configured values: powered On enables, unpowered On disables;
+        // powered Off disables, unpowered Off enables.
+        assertTrue(RedstoneMode.ON.effectiveFaceEnabled(false, true));
+        assertTrue(RedstoneMode.ON.effectiveFaceEnabled(true, true));
+        assertFalse(RedstoneMode.ON.effectiveFaceEnabled(true, false));
+        assertFalse(RedstoneMode.ON.effectiveFaceEnabled(false, false));
+        assertFalse(RedstoneMode.OFF.effectiveFaceEnabled(true, true));
+        assertFalse(RedstoneMode.OFF.effectiveFaceEnabled(false, true));
+        assertTrue(RedstoneMode.OFF.effectiveFaceEnabled(true, false));
+        assertTrue(RedstoneMode.OFF.effectiveFaceEnabled(false, false));
+        assertEquals(RedstoneMode.OFF, RedstoneMode.fromId("OFF"));
+        assertThrows(IllegalArgumentException.class, () -> RedstoneMode.fromId("always"));
     }
 
     @Test

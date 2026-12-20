@@ -63,7 +63,16 @@ per-record SQLite page attribution.
 ## I/O port settings
 
 Right-click an I/O block to edit its database-backed settings. The block entity stores only a
-16-byte port id. Defaults: input enabled, output disabled, no selector, both speeds `-1`
+16-byte port id. Current settings version 3 (ADR-028/029/030): six per-face endpoints with
+independent input/output switches and visual classification, a port output speed, and a
+whole-port redstone mode. Fresh ports default to all face masters on, input on, output off,
+empty classification, output speed `-1`, and redstone mode **No effect**; versions 1/2 migrate
+with the old behaviour preserved. On means a redstone signal forces every face master on and
+no signal forces the port off; Off means a signal forces the port off and no signal forces all
+face masters on; No effect ignores the signal and uses each face's master. The override is
+global for both input and output, but a face's own Accept input / Enable output switch still
+applies. The left-column redstone button cycles and the square floppy button saves. Earlier
+single-face documentation follows for history. Older defaults: input enabled, output disabled, no selector, both speeds `-1`
 (use config ceiling), target face `north`. Speed is items/tick; the effective value is the
 stricter of the port value and config ceiling. `-1` removes the rate throttle, not the
 internal tick work budget.
@@ -129,12 +138,13 @@ Terminal controls (vanilla container screen, ADR-026):
 ## Recipe tags
 
 Every shaped recipe ingredient is a tag (ADR-025): `c:chests`,
-`c:player_workstations/crafting_tables`, `c:ingots/iron`, `c:dusts/redstone`, plus the owned
+`c:player_workstations/crafting_tables`, `c:ingots/iron`, plus the owned
 tags `simple_infinite_storage:hoppers` (default: `minecraft:hopper`) and
 `simple_infinite_storage:storage_blocks` (default: our storage block). Add to the owned tags
 in a datapack or mod to use another mod's equivalent item; add to the conventional `c:` tags
-for chests, workstations, ingots or dust. The copy recipe is a special recipe and is not
-part of this tag list.
+for chests, workstations or ingots. Extender is the iron cross around a storage block and
+yields 8; I/O Port is three iron ingots at top/left/right around a storage block with a hopper
+below (ADR-030). The copy recipe is a special recipe and is not part of this tag list.
 
 ## Supported scale and known limits
 

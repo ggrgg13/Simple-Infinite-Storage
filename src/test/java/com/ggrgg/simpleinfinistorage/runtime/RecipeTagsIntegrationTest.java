@@ -19,6 +19,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingInput;
@@ -73,6 +74,41 @@ class RecipeTagsIntegrationTest {
     }
 
     @Test
+    void generatedPresentationResourcesKeepParticleNamesAndSaveTooltip(MinecraftServer server) throws Exception {
+        JsonObject mainModel = JsonParser.parseString(resource(
+                "assets/simple_infinite_storage/models/block/storage_block.json")).getAsJsonObject();
+        assertEquals("simple_infinite_storage:block/storage_block_side",
+                mainModel.getAsJsonObject("textures").get("particle").getAsString(),
+                "break particles must resolve to the existing vortex texture, never missingno");
+        // The generated datapack tag merges with vanilla at reload; inspect the live registry
+        // binding rather than the classpath resource, which can resolve to vanilla's own file.
+        assertTrue(onServer(server, () -> ModBlocks.STORAGE_BLOCK.get().defaultBlockState()
+                .is(BlockTags.MINEABLE_WITH_AXE)), "storage block must be in mineable/axe");
+        assertTrue(onServer(server, () -> ModBlocks.EXTENDER_BLOCK.get().defaultBlockState()
+                .is(BlockTags.MINEABLE_WITH_AXE)), "extender must be in mineable/axe");
+        assertTrue(onServer(server, () -> ModBlocks.IO_BLOCK.get().defaultBlockState()
+                .is(BlockTags.MINEABLE_WITH_AXE)), "I/O port must be in mineable/axe");
+
+        JsonObject en = JsonParser.parseString(resource(
+                "assets/simple_infinite_storage/lang/en_us.json")).getAsJsonObject();
+        JsonObject zh = JsonParser.parseString(resource(
+                "assets/simple_infinite_storage/lang/zh_cn.json")).getAsJsonObject();
+        assertEquals("Infinite Storage Block", en.get("block.simple_infinite_storage.storage_block").getAsString());
+        assertEquals("无限存储方块", zh.get("block.simple_infinite_storage.storage_block").getAsString());
+        assertEquals("Infinite Storage Extender", en.get("block.simple_infinite_storage.extender_block").getAsString());
+        assertEquals("无限存储扩展方块", zh.get("block.simple_infinite_storage.extender_block").getAsString());
+        assertEquals("Infinite Storage IO Port", en.get("block.simple_infinite_storage.io_block").getAsString());
+        assertEquals("Apply & Save", en.get("io.apply").getAsString());
+        assertEquals("应用并保存", zh.get("io.apply").getAsString());
+        for (String mode : List.of("on", "off", "ignore")) {
+            assertTrue(en.has("io.redstone.value." + mode));
+            assertTrue(zh.has("io.redstone.value." + mode));
+            assertTrue(en.has("io.redstone.tooltip." + mode));
+            assertTrue(zh.has("io.redstone.tooltip." + mode));
+        }
+    }
+
+    @Test
     void ownedTagsProvideDefaultsForVanillaAndCanBeExtendedByPacks(MinecraftServer server) throws Exception {
         assertTrue(onServer(server, () -> new ItemStack(Items.HOPPER).is(ModTags.Items.HOPPERS)));
         assertTrue(onServer(server, () -> new ItemStack(ModBlocks.STORAGE_ITEM.get()).is(ModTags.Items.STORAGE_BLOCKS)));
@@ -117,8 +153,9 @@ class RecipeTagsIntegrationTest {
     void ioAndExtenderRecipesStillResolveToTheirExpectedOutputs(MinecraftServer server) throws Exception {
         List<ItemStack> ioGrid = new ArrayList<>(List.of(
                 ItemStack.EMPTY, new ItemStack(Items.IRON_INGOT), ItemStack.EMPTY,
-                new ItemStack(Items.IRON_INGOT), new ItemStack(Items.HOPPER), new ItemStack(Items.IRON_INGOT),
-                ItemStack.EMPTY, new ItemStack(Items.REDSTONE), ItemStack.EMPTY));
+                new ItemStack(Items.IRON_INGOT), new ItemStack(ModBlocks.STORAGE_ITEM.get()),
+                new ItemStack(Items.IRON_INGOT),
+                ItemStack.EMPTY, new ItemStack(Items.HOPPER), ItemStack.EMPTY));
         CraftingInput ioInput = CraftingInput.of(3, 3, ioGrid);
         ItemStack ioResult = onServer(server, () -> {
             RecipeHolder<CraftingRecipe> holder = server.getRecipeManager()
@@ -138,6 +175,6 @@ class RecipeTagsIntegrationTest {
             return holder == null ? ItemStack.EMPTY : holder.value().assemble(extenderInput, server.registryAccess());
         });
         assertTrue(extenderResult.is(ModBlocks.EXTENDER_ITEM.get()), "expected extender, got " + extenderResult);
-        assertEquals(2, extenderResult.getCount());
+        assertEquals(8, extenderResult.getCount());
     }
 }

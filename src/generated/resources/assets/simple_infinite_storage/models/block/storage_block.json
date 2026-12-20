@@ -4,6 +4,7 @@
     "down": "simple_infinite_storage:block/storage_block_side",
     "east": "simple_infinite_storage:block/storage_block_side",
     "north": "simple_infinite_storage:block/storage_block_side",
+    "particle": "simple_infinite_storage:block/storage_block_side",
     "south": "simple_infinite_storage:block/storage_block_side",
     "up": "simple_infinite_storage:block/storage_block_top",
     "west": "simple_infinite_storage:block/storage_block_side"

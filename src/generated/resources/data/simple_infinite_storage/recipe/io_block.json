@@ -8,14 +8,14 @@
     "I": {
       "tag": "c:ingots/iron"
     },
-    "R": {
-      "tag": "c:dusts/redstone"
+    "S": {
+      "tag": "simple_infinite_storage:storage_blocks"
     }
   },
   "pattern": [
     " I ",
-    "IHI",
-    " R "
+    "ISI",
+    " H "
   ],
   "result": {
     "count": 1,

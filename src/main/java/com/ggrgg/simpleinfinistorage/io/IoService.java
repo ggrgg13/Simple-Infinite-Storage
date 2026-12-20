@@ -252,9 +252,11 @@ public final class IoService implements StorageService.ServerTicker {
                 backoffTicks--;
                 return;
             }
+            boolean powered = redstonePowered();
             for (Direction direction : Direction.values()) {
                 IoPortSettings.FaceSettings face = settings.face(direction.getName());
-                if (!face.enabled || !face.outputEnabled) {
+                if (!settings.redstoneMode.effectiveFaceEnabled(face.enabled, powered)
+                        || !face.outputEnabled) {
                     continue;
                 }
                 FaceRuntime state = faceStates.get(direction);
@@ -264,6 +266,12 @@ public final class IoService implements StorageService.ServerTicker {
                 }
                 tickOutput(direction, face, state);
             }
+        }
+
+        /** True when any neighbouring block currently supplies redstone power to the port. */
+        private boolean redstonePowered() {
+            return entity.getLevel() instanceof ServerLevel level
+                    && level.hasNeighborSignal(entity.getBlockPos());
         }
 
         private void scheduleLoad() {
@@ -343,7 +351,8 @@ public final class IoService implements StorageService.ServerTicker {
                 return offered;
             }
             IoPortSettings.FaceSettings face = settings.face(faceDirection.getName());
-            if (!face.enabled || !face.inputEnabled) {
+            if (!settings.redstoneMode.effectiveFaceEnabled(face.enabled, redstonePowered())
+                    || !face.inputEnabled) {
                 return offered;
             }
             StorageEngine engine = service.engine();

@@ -19,7 +19,7 @@ public final class ModLanguage extends LanguageProvider {
         boolean zh = "zh_cn".equals(locale);
         addBlock(ModBlocks.STORAGE_BLOCK, zh ? "无限存储方块" : "Infinite Storage Block");
         addBlock(ModBlocks.IO_BLOCK, "Infinite Storage IO Port");
-        addBlock(ModBlocks.EXTENDER_BLOCK, "Infinite Storage Extender");
+        addBlock(ModBlocks.EXTENDER_BLOCK, zh ? "无限存储扩展方块" : "Infinite Storage Extender");
         add("itemGroup.simple_infinite_storage", zh ? "简单无限存储" : "Simple Infinite Storage");
         add("message.simple_infinite_storage.copy_disabled",
                 zh ? "复制已关闭：该存储记录已有其他生效的方块。" : "Copying is disabled: this record already has another active block.");
@@ -116,7 +116,20 @@ public final class ModLanguage extends LanguageProvider {
                 : "# tag   * item ID   @ modID   $ tooltip");
         add("io.search.restriction", zh ? "输出文本仅接受 #标签、*物品ID、@模组ID；显示名和 $tooltip 只用于终端搜索。"
                 : "Output text accepts only #tag, *item id and @modid; names and $tooltip are terminal-only.");
-        add("io.apply", zh ? "应用并保存" : "Apply & save");
+        add("io.apply", zh ? "应用并保存" : "Apply & Save");
+        add("io.redstone.heading", zh ? "红石" : "Redstone");
+        add("io.redstone.value.on", zh ? "开" : "On");
+        add("io.redstone.value.off", zh ? "关" : "Off");
+        add("io.redstone.value.ignore", zh ? "无影响" : "No effect");
+        add("io.redstone.tooltip.on", zh
+                ? "红石模式：开\n有信号：强制启用所有面。\n无信号：整个端口关闭。\n输入 / 输出开关仍然生效。\n点击切换；点击保存按钮后生效。"
+                : "Redstone mode: On\nSignal: all faces forced on.\nNo signal: entire port off.\nInput / output switches still apply.\nClick to cycle; Apply & Save to keep.");
+        add("io.redstone.tooltip.off", zh
+                ? "红石模式：关\n有信号：整个端口关闭。\n无信号：强制启用所有面。\n输入 / 输出开关仍然生效。\n点击切换；点击保存按钮后生效。"
+                : "Redstone mode: Off\nSignal: entire port off.\nNo signal: all faces forced on.\nInput / output switches still apply.\nClick to cycle; Apply & Save to keep.");
+        add("io.redstone.tooltip.ignore", zh
+                ? "红石模式：无影响\n忽略红石信号。\n每个面按各自的“此面启用”设置运行。\n输入 / 输出开关仍然生效。\n点击切换；点击保存按钮后生效。"
+                : "Redstone mode: No effect\nRedstone signals are ignored.\nFaces use their own Face enabled settings.\nInput / output switches still apply.\nClick to cycle; Apply & Save to keep.");
         add("io.notice.saved", zh ? "已保存全部六个面的设置。" : "Saved settings for all six faces.");
         add("io.notice.invalid", zh ? "设置无效或端口已不存在。" : "Settings invalid or port unavailable.");
         add("io.notice.invalid_selector", zh ? "输出分类无效：%s" : "Invalid output classification: %s");

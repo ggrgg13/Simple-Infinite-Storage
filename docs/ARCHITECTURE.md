@@ -413,7 +413,10 @@ detail to verify in the I/O boundary spike; no slot ever exposes a stored type o
 > a per-face classification: whitelist rows and text form a positive union, blacklist rows veto,
 > empty selects nothing and bare `*` selects all. Output still pushes only concrete stacks and
 > each face retains bounded fair cursors, allowances and backoff. The older single-target and
-> input-speed wording below is historical.
+> input-speed wording below is historical. ADR-030 adds one whole-port redstone gate in front
+> of the six faces: its persisted mode is Ignore (per-face masters decide), On (powered forces
+> all face masters on, unpowered forces them off), or Off (the inverse). Face input/output
+> channels and classification remain authoritative underneath the gate.
 
 ### Output: only our I/O block chooses what to send
 

@@ -15,6 +15,7 @@ from PIL import Image, ImageDraw
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "src/main/resources/assets/simple_infinite_storage/textures/gui/terminal.png"
 IO_OUT = ROOT / "src/main/resources/assets/simple_infinite_storage/textures/gui/io_settings.png"
+SAVE_ICON_OUT = ROOT / "src/main/resources/assets/simple_infinite_storage/textures/gui/save_icon.png"
 
 TRANSPARENT = (0, 0, 0, 0)
 BG = (198, 198, 198, 255)
@@ -83,6 +84,53 @@ def generate_io():
     print(f"wrote {IO_OUT} ({IO_W}x{IO_H})")
 
 
+def generate_save_icon():
+    """Original 16x16 floppy-disk glyph for the square I/O save button.
+
+    It is drawn on a transparent field so the vanilla button face shows through around the
+    rounded outline. Palette and shapes are original; no pixels are sampled from other assets.
+    """
+    image = Image.new("RGBA", (16, 16), TRANSPARENT)
+    draw = ImageDraw.Draw(image)
+    outline = (27, 39, 50, 255)
+    blue_light = (103, 178, 207, 255)
+    blue_mid = (63, 133, 168, 255)
+    blue_dark = (41, 93, 122, 255)
+    steel_light = (228, 238, 241, 255)
+    steel_mid = (160, 183, 194, 255)
+    steel_dark = (86, 108, 122, 255)
+    cream = (248, 239, 214, 255)
+    cream_shadow = (211, 195, 158, 255)
+    coral = (216, 100, 74, 255)
+
+    # Rounded blue cartridge with a lit upper-left rim and shaded lower-right rim.
+    draw.rounded_rectangle((1, 1, 14, 14), radius=2, fill=outline)
+    draw.rounded_rectangle((2, 2, 13, 13), radius=1, fill=blue_mid)
+    draw.line((3, 2, 12, 2), fill=blue_light)
+    draw.line((2, 3, 2, 11), fill=blue_light)
+    draw.line((3, 13, 12, 13), fill=blue_dark)
+    draw.line((13, 4, 13, 12), fill=blue_dark)
+    draw.point((3, 3), fill=blue_light)
+
+    # Metal shutter at the top with a real dark write-window slot.
+    draw.rectangle((5, 1, 10, 5), fill=outline)
+    draw.rectangle((6, 2, 9, 4), fill=steel_mid)
+    draw.line((6, 2, 9, 2), fill=steel_light)
+    draw.line((6, 2, 6, 3), fill=steel_light)
+    draw.rectangle((7, 2, 8, 4), fill=steel_dark)
+    draw.point((9, 4), fill=steel_dark)
+
+    # Cream label plate, a coral title stroke and a shorter slate signature stroke.
+    draw.rounded_rectangle((3, 8, 12, 12), radius=1, fill=cream)
+    draw.line((4, 12, 11, 12), fill=cream_shadow)
+    draw.line((5, 10, 10, 10), fill=coral)
+    draw.line((5, 11, 7, 11), fill=steel_dark)
+    draw.point((11, 11), fill=steel_mid)
+    SAVE_ICON_OUT.parent.mkdir(parents=True, exist_ok=True)
+    image.save(SAVE_ICON_OUT)
+    print(f"wrote {SAVE_ICON_OUT} (16x16)")
+
+
 def main():
     OUT.parent.mkdir(parents=True, exist_ok=True)
     # One original texture per allowed dynamic row count (1..12). Layout arithmetic mirrors
@@ -129,6 +177,7 @@ def main():
     image = Image.open(OUT)
     image.save(OUT.parent / "terminal_r7.png")
     generate_io()
+    generate_save_icon()
 
 
 if __name__ == "__main__":

@@ -33,20 +33,30 @@ import org.lwjgl.glfw.GLFW;
  * to copy its prototype without consuming the held stack. Left-clicking a ghost with an empty
  * cursor removes it, as does right-clicking with anything on the cursor. Text search and backend
  * semantics live outside this client class. The menu also makes JEI render its normal recipe and
- * bookmark overlay.
+ * bookmark overlay. The save action is a square floppy-icon button with a hover tooltip, and a
+ * two-line redstone button cycles the whole-port signal response without touching face settings.
  */
 public final class IoScreen extends AbstractContainerScreen<IoMenu> {
     private static final ResourceLocation BACKGROUND = ResourceLocation.fromNamespaceAndPath(
             SimpleInfiniteStorage.MODID, "textures/gui/io_settings.png");
+    private static final ResourceLocation SAVE_ICON = ResourceLocation.fromNamespaceAndPath(
+            SimpleInfiniteStorage.MODID, "textures/gui/save_icon.png");
     public static final int W = 314;
     public static final int H = 232;
     public static final int GHOST_X = 142;
     public static final int ROW1_Y = 54;
     public static final int ROW2_Y = 76;
     private static final int RIGHT_X = 80;
-    private static final int APPLY_X = 2;
-    private static final int APPLY_WIDTH = 70;
+    private static final int APPLY_X = 26;
+    private static final int APPLY_Y = 92;
+    private static final int APPLY_WIDTH = 20;
+    private static final int APPLY_HEIGHT = 20;
+    private static final int REDSTONE_X = 2;
+    private static final int REDSTONE_Y = 116;
+    private static final int REDSTONE_WIDTH = 70;
+    private static final int REDSTONE_HEIGHT = 30;
     private static final int NOTICE_X = 4;
+    private static final int NOTICE_Y = 150;
     private static final int NOTICE_WIDTH = 66;
     private static final int SLOT_STEP = 18;
     private static final int TITLE_COLOR = 0x404040;
@@ -67,6 +77,7 @@ public final class IoScreen extends AbstractContainerScreen<IoMenu> {
     private Button faceButton;
     private Button inputButton;
     private Button outputButton;
+    private Button redstoneButton;
     private final Map<Direction, Button> faceButtons = new EnumMap<>(Direction.class);
     private final Button[] nbtButtons = new Button[2];
     private final Button[] durabilityButtons = new Button[2];
@@ -166,8 +177,16 @@ public final class IoScreen extends AbstractContainerScreen<IoMenu> {
         });
         addRenderableWidget(searchBox);
 
-        addRenderableWidget(Button.builder(Component.translatable("io.apply"), this::apply)
-                .bounds(leftPos + APPLY_X, topPos + 92, APPLY_WIDTH, 20).build());
+        Button saveButton = Button.builder(Component.empty(), this::apply)
+                .bounds(leftPos + APPLY_X, topPos + APPLY_Y, APPLY_WIDTH, APPLY_HEIGHT).build();
+        saveButton.setTooltip(Tooltip.create(Component.translatable("io.apply")));
+        addRenderableWidget(saveButton);
+
+        redstoneButton = Button.builder(Component.empty(), button -> {
+            settings.redstoneMode = settings.redstoneMode.next();
+            updateToggleLabels();
+        }).bounds(leftPos + REDSTONE_X, topPos + REDSTONE_Y, REDSTONE_WIDTH, REDSTONE_HEIGHT).build();
+        addRenderableWidget(redstoneButton);
         updateToggleLabels();
     }
 
@@ -212,6 +231,10 @@ public final class IoScreen extends AbstractContainerScreen<IoMenu> {
             faceButton.setMessage(Component.translatable("io.face.enabled", stateLabel(face.enabled)));
             inputButton.setMessage(Component.translatable("io.face.input", stateLabel(face.inputEnabled)));
             outputButton.setMessage(Component.translatable("io.face.output", stateLabel(face.outputEnabled)));
+        }
+        if (redstoneButton != null) {
+            redstoneButton.setTooltip(Tooltip.create(Component.translatable(
+                    "io.redstone.tooltip." + settings.redstoneMode.id())));
         }
         for (Direction direction : FACE_ORDER) {
             Button button = faceButtons.get(direction);
@@ -287,6 +310,11 @@ public final class IoScreen extends AbstractContainerScreen<IoMenu> {
         // vanilla carried stack and JEI-compatible hooks exactly once.
         super.render(gui, mouseX, mouseY, partialTick);
         renderFaceIndicators(gui);
+        renderActionButtons(gui);
+        // Container item tooltips are not drawn by super.render in this version; vanilla screens
+        // invoke this explicitly after slots/labels. Doing the same restores real inventory and
+        // ghost tooltips, including our record-id line.
+        renderTooltip(gui, mouseX, mouseY);
     }
 
     @Override
@@ -304,7 +332,7 @@ public final class IoScreen extends AbstractContainerScreen<IoMenu> {
         gui.drawString(font, Component.translatable("io.search.legend.logic"), RIGHT_X, 119, HINT_COLOR, false);
         gui.drawString(font, Component.translatable("io.search.legend.terms"), RIGHT_X, 128, HINT_COLOR, false);
         if (!notice.isEmpty()) {
-            gui.drawWordWrap(font, Component.literal(notice), NOTICE_X, 116, NOTICE_WIDTH,
+            gui.drawWordWrap(font, Component.literal(notice), NOTICE_X, NOTICE_Y, NOTICE_WIDTH,
                     noticeOk ? OK_COLOR : ERROR_COLOR);
         }
     }
@@ -326,6 +354,20 @@ public final class IoScreen extends AbstractContainerScreen<IoMenu> {
             gui.fill(x + 3, y + 14, x + 7, y + 16, first);
             gui.fill(x + 9, y + 14, x + 13, y + 16, second);
         }
+    }
+
+    /** Draws the floppy glyph on its square button and the two-line redstone-mode button. */
+    private void renderActionButtons(GuiGraphics gui) {
+        gui.blit(SAVE_ICON, leftPos + APPLY_X + 2, topPos + APPLY_Y + 2, 0, 0.0F, 0.0F, 16, 16, 16, 16);
+        if (redstoneButton == null) {
+            return;
+        }
+        int color = redstoneButton.isHoveredOrFocused() ? 0xFFFFA0 : 0xFFFFFF;
+        int centerX = leftPos + REDSTONE_X + REDSTONE_WIDTH / 2;
+        gui.drawCenteredString(font, Component.translatable("io.redstone.heading"), centerX,
+                topPos + REDSTONE_Y + 6, color);
+        gui.drawCenteredString(font, Component.translatable("io.redstone.value." + settings.redstoneMode.id()),
+                centerX, topPos + REDSTONE_Y + 16, color);
     }
 
     private int[] ghostAt(double mouseX, double mouseY) {

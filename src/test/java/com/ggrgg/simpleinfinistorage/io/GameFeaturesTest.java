@@ -27,6 +27,7 @@ import com.ggrgg.simpleinfinistorage.storage.IoPortSettings;
 import com.ggrgg.simpleinfinistorage.storage.OperationStatus;
 import com.ggrgg.simpleinfinistorage.storage.OutputClassification;
 import com.ggrgg.simpleinfinistorage.storage.RecordId;
+import com.ggrgg.simpleinfinistorage.storage.RedstoneMode;
 import com.ggrgg.simpleinfinistorage.storage.StorageEngine;
 
 import net.minecraft.core.BlockPos;
@@ -963,6 +964,104 @@ class GameFeaturesTest {
             assertEquals(0L, chestCount(north, Items.IRON_INGOT));
             assertEquals(0L, engine.getAmount(record, key(new ItemStack(Items.IRON_INGOT), server)).amount());
             assertEquals(0L, engine.getAmount(record, key(new ItemStack(Items.GOLD_INGOT), server)).amount());
+            return null;
+        });
+    }
+
+    @Test
+    void redstoneModeGloballyOverridesFacesForBothInputAndOutput(MinecraftServer server) throws Exception {
+        BlockPos mainPos = new BlockPos(200, 110, 200);
+        BlockPos ioPos = mainPos.east();
+        BlockPos powerPos = ioPos.above();
+        BlockPos chestPos = ioPos.north();
+        RecordId record = onServerChecked(server, () -> {
+            ServerLevel level = overworld(server);
+            level.getChunkAt(mainPos);
+            for (int dx = -1; dx <= 2; dx++) {
+                for (int dy = -1; dy <= 2; dy++) {
+                    for (int dz = -1; dz <= 1; dz++) {
+                        level.setBlockAndUpdate(mainPos.offset(dx, dy, dz), Blocks.AIR.defaultBlockState());
+                    }
+                }
+            }
+            RecordId id = placeMain(level, mainPos);
+            level.setBlockAndUpdate(ioPos, ModBlocks.IO_BLOCK.get().defaultBlockState());
+            level.setBlockAndUpdate(chestPos, Blocks.CHEST.defaultBlockState());
+            return id;
+        });
+        IoBlockEntity io = onServerChecked(server, () -> (IoBlockEntity) overworld(server).getBlockEntity(ioPos));
+        await(server, "redstone test port settings loaded", () -> io.runtime() != null && io.runtime().settingsLoaded);
+        onServerChecked(server, () -> {
+            ServerLevel level = overworld(server);
+            StorageEngine engine = StorageService.current().engine();
+            CanonicalKey iron = key(new ItemStack(Items.IRON_INGOT), server);
+            CanonicalKey gold = key(new ItemStack(Items.GOLD_INGOT), server);
+            CanonicalKey emerald = key(new ItemStack(Items.EMERALD), server);
+            IItemHandler north = level.getCapability(Capabilities.ItemHandler.BLOCK, ioPos, Direction.NORTH);
+            ChestBlockEntity chest = (ChestBlockEntity) level.getBlockEntity(chestPos);
+            assertNotNull(north);
+            assertNotNull(chest);
+
+            // Default IGNORE keeps old behaviour even while physically powered.
+            level.setBlockAndUpdate(powerPos, Blocks.REDSTONE_BLOCK.defaultBlockState());
+            assertTrue(level.hasNeighborSignal(ioPos));
+            assertTrue(north.insertItem(0, new ItemStack(Items.IRON_INGOT, 4), false).isEmpty());
+            assertEquals(4L, engine.getAmount(record, iron).amount());
+            IoPortSettings ignored = new IoPortSettings();
+            ignored.allFacesEnabled(false);
+            io.runtime().applySettings(ignored);
+            assertEquals(8, north.insertItem(0, new ItemStack(Items.GOLD_INGOT, 8), false).getCount());
+
+            // ON overrides a configured disabled master only while powered.
+            IoPortSettings onDisabledFaces = new IoPortSettings();
+            onDisabledFaces.redstoneMode = RedstoneMode.ON;
+            onDisabledFaces.allFacesEnabled(false);
+            io.runtime().applySettings(onDisabledFaces);
+            assertTrue(north.insertItem(0, new ItemStack(Items.GOLD_INGOT, 4), false).isEmpty());
+            assertEquals(4L, engine.getAmount(record, gold).amount());
+            IoPortSettings onEnabledFaces = new IoPortSettings();
+            onEnabledFaces.redstoneMode = RedstoneMode.ON;
+            io.runtime().applySettings(onEnabledFaces);
+            level.setBlockAndUpdate(powerPos, Blocks.AIR.defaultBlockState());
+            assertFalse(level.hasNeighborSignal(ioPos));
+            assertEquals(4, north.insertItem(0, new ItemStack(Items.EMERALD, 4), false).getCount());
+
+            // OFF is the complement: enabled without power even if all face masters are off.
+            IoPortSettings offDisabledFaces = new IoPortSettings();
+            offDisabledFaces.redstoneMode = RedstoneMode.OFF;
+            offDisabledFaces.allFacesEnabled(false);
+            io.runtime().applySettings(offDisabledFaces);
+            assertTrue(north.insertItem(0, new ItemStack(Items.EMERALD, 4), false).isEmpty());
+            assertEquals(4L, engine.getAmount(record, emerald).amount());
+            IoPortSettings offEnabledFaces = new IoPortSettings();
+            offEnabledFaces.redstoneMode = RedstoneMode.OFF;
+            io.runtime().applySettings(offEnabledFaces);
+            level.setBlockAndUpdate(powerPos, Blocks.REDSTONE_BLOCK.defaultBlockState());
+            assertEquals(4, north.insertItem(0, new ItemStack(Items.COAL, 4), false).getCount());
+
+            // The same global gate controls output on every face, not only passive input.
+            IoPortSettings onOutput = new IoPortSettings();
+            onOutput.redstoneMode = RedstoneMode.ON;
+            onOutput.outputSpeed = -1L;
+            onOutput.face("north").outputEnabled = true;
+            onOutput.face("north").filter.setSearch("*");
+            io.runtime().applySettings(onOutput);
+            io.runtime().tick();
+            assertEquals(4L, chestCount(chest, Items.IRON_INGOT));
+            assertEquals(4L, chestCount(chest, Items.GOLD_INGOT));
+            assertEquals(4L, chestCount(chest, Items.EMERALD));
+            assertEquals(0L, engine.getAmount(record, iron).amount());
+
+            // With ON selected, removing power stops output; restoring it resumes delivery.
+            assertTrue(engine.insert(record, iron, 2L).ok());
+            level.setBlockAndUpdate(powerPos, Blocks.AIR.defaultBlockState());
+            io.runtime().tick();
+            assertEquals(4L, chestCount(chest, Items.IRON_INGOT));
+            assertEquals(2L, engine.getAmount(record, iron).amount());
+            level.setBlockAndUpdate(powerPos, Blocks.REDSTONE_BLOCK.defaultBlockState());
+            io.runtime().tick();
+            assertEquals(6L, chestCount(chest, Items.IRON_INGOT));
+            assertEquals(0L, engine.getAmount(record, iron).amount());
             return null;
         });
     }

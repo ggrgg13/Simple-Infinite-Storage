@@ -13,12 +13,13 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 /**
- * Versioned settings document of one I/O port, stored in its io_ports database row. Version 2
- * stores independent six-face endpoints. Input has no speed setting: every enabled input face is
- * a passive insert-only endpoint. Output speed remains a port-level safety allowance.
+ * Versioned settings document of one I/O port, stored in its io_ports database row. Version 3
+ * stores independent six-face endpoints plus the whole-port redstone response mode. Input has
+ * no speed setting: every enabled input face is a passive insert-only endpoint. Output speed
+ * remains a port-level safety allowance.
  */
 public final class IoPortSettings {
-    public static final int FORMAT_VERSION = 2;
+    public static final int FORMAT_VERSION = 3;
     public static final List<String> FACES = List.of("up", "down", "north", "east", "south", "west");
     private static final Logger LOGGER = LoggerFactory.getLogger("SimpleInfiniteStorage/IO");
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
@@ -61,6 +62,7 @@ public final class IoPortSettings {
     }
 
     public long outputSpeed = -1L;
+    public RedstoneMode redstoneMode = RedstoneMode.IGNORE;
     private final Map<String, FaceSettings> faces = new LinkedHashMap<>();
 
     public IoPortSettings() {
@@ -86,6 +88,7 @@ public final class IoPortSettings {
     public IoPortSettings copy() {
         IoPortSettings copy = new IoPortSettings();
         copy.outputSpeed = outputSpeed;
+        copy.redstoneMode = redstoneMode;
         copy.faces.clear();
         for (Map.Entry<String, FaceSettings> entry : faces.entrySet()) {
             copy.faces.put(entry.getKey(), entry.getValue().copy());
@@ -97,6 +100,7 @@ public final class IoPortSettings {
         JsonObject object = new JsonObject();
         object.addProperty("version", FORMAT_VERSION);
         object.addProperty("outputSpeed", outputSpeed);
+        object.addProperty("redstoneMode", redstoneMode.id());
         JsonObject result = new JsonObject();
         for (Map.Entry<String, FaceSettings> entry : faces.entrySet()) {
             result.add(entry.getKey(), entry.getValue().toJson());
@@ -114,7 +118,7 @@ public final class IoPortSettings {
         if (version == 1) {
             return migrateV1(object);
         }
-        if (version != FORMAT_VERSION) {
+        if (version < 2 || version > FORMAT_VERSION) {
             throw new IllegalArgumentException("unsupported io port settings version " + version);
         }
         IoPortSettings settings = new IoPortSettings();
@@ -133,6 +137,18 @@ public final class IoPortSettings {
                 if (!FACES.contains(key)) {
                     throw new IllegalArgumentException("unknown face " + key);
                 }
+            }
+        }
+        // Version 2 predates the whole-port redstone response; old ports keep the old behaviour
+        // by migrating to IGNORE. Version 3 must carry an explicit valid mode.
+        if (version >= 3) {
+            if (!object.has("redstoneMode") || object.get("redstoneMode").isJsonNull()) {
+                throw new IllegalArgumentException("redstoneMode is required in version " + version);
+            }
+            try {
+                settings.redstoneMode = RedstoneMode.fromId(object.get("redstoneMode").getAsString());
+            } catch (RuntimeException e) {
+                throw new IllegalArgumentException("invalid redstoneMode: " + e.getMessage(), e);
             }
         }
         return settings;

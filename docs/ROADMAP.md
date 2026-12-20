@@ -361,7 +361,7 @@ requests, move-to/from-player including full inventories, no client mutation wit
 validation, and opening/using from far away and another dimension.
 
 ### GUI-02 · Client screen and item interactions — **M**
-- [ ] **Status** — todo (2026-12: compact caption-free vanilla-grey terminal implemented under ADR-027: left-aligned search, responsive 1–12-row viewport, row-based draggable/wheel scrollbar, real crafting grid with square `C` and `R` buttons beside the result, unchanged player inventory, on-icon amounts, no blur; approved original dark-chest-framed block art and compact I/O editor implemented under ADR-029; a bound storage item's tooltip now shows its 32-hex-digit database record id, while fresh items have no id until placement. Earlier terminal UI observed in live client; full interaction hand-testing, including the latest control placement and viewport handshake, remains open.)
+- [ ] **Status** — todo (2026-12: compact caption-free vanilla-grey terminal implemented under ADR-027: left-aligned search, responsive 1–12-row viewport, row-based draggable/wheel scrollbar, real crafting grid with square `C` and `R` buttons beside the result, unchanged player inventory, on-icon amounts, no blur; approved original dark-chest-framed block art and compact I/O editor implemented under ADR-029; a bound storage item's tooltip shows its 32-hex-digit database record id, while fresh items have no id until placement. ADR-030 turns save into a floppy-icon square with tooltip, restores the Extender's Chinese name, fixes real-inventory tooltips, adds the persisted whole-port redstone gate, sets all three blocks to oak-plank mining properties with axe acceleration, and fixes main-block break particles. Earlier terminal UI observed in live client; full interaction hand-testing, including the latest control placement and viewport handshake, remains open.)
 
 Build the terminal screen following the interaction and search patterns players know from AE2
 and Refined Storage — searchable, sortable, paged list with icons and exact amounts, familiar
@@ -470,14 +470,17 @@ deletes the record. Automation-crafted copy bursts are covered in ENG-07.
 
 ## Phase 6 — I/O block: the sole automation gateway
 
-> **Current amendment (ADR-028, UI and art amended by ADR-029):** the gateway now has six independent faces, passive input
+> **Current amendment (ADR-028, UI/art/gate amended by ADR-029/ADR-030):** the gateway now has six independent faces, passive input
 > with no speed limit, and per-face visual output classification (two ghost rows plus an
 > AE-style text expression). The older single-target/JSON-editor wording below is historical;
 > legacy rows are migrated. ADR-029 swaps North/Up button positions, narrows the editor to
 > 314×232 with a narrower Apply & save button and a left-shifted divider, and makes empty-hand
 > left-click clear a ghost. Automated coverage and live smoke tests (bright UI, JEI overlay,
 > real inventory pickup/copy/return, empty-hand left-click removal, six-face save notice) pass;
-> actual JEI drag and full manual interaction remain todo.
+> actual JEI drag and full manual interaction remain todo. ADR-030 replaces the text Apply
+> button with a floppy icon whose tooltip is `Apply & Save` / `应用并保存`, and adds the
+> persisted whole-port redstone mode button (`On` / `Off` / `No effect`) that overrides every
+> face master for both input and output while preserving per-face channel switches.
 
 **Goal:** other mods can reliably use the storage without the main block ever being exposed.
 Only starts after the main block is verified. Uses the accepted semantics ADR-021 (input) and

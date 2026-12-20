@@ -899,7 +899,8 @@ Actual JEI drag gesture and full multi-scale interaction remain for maintainer v
 
 ## ADR-029 · Remodeled stateless block art, compact I/O editor and record-ID tooltip
 
-**Status:** Accepted and implemented (maintainer approved the texture draft, 2026-12). Amends
+**Status:** Accepted and implemented (maintainer approved the texture draft, 2026-12; save
+button shape and Extender localization are amended by ADR-030). Amends
 the ADR-028 editor geometry/art and supersedes its registry-ID tooltip wording and the older
 plain-wood art described in ADR-027. Registry ids and all storage semantics are unchanged.
 
@@ -960,3 +961,79 @@ returned it. Apply & save showed the green all-six-faces notice without crossing
 A stack bound via `/give` to `RecordId` `00000000075bcd15000000003ade68b1` displayed that exact
 hex line in its live tooltip; a fresh creative item did not. Actual JEI drag, pipe automation,
 JEI rendering on other scales and non-Windows execution remain outside this verification.
+
+## ADR-030 · Floppy save action, whole-port redstone gate, wood mining and refreshed recipes
+
+**Status:** Accepted and implemented (maintainer follow-up, 2026-12). Amends the save control
+and Extender localization in ADR-029, and supersedes the ADR-022/027/028-era input-speed,
+selector-editor and recipe details that conflict with the current build.
+
+**Save action.** The text button is replaced by a 20×20 square vanilla-style button at (26, 92)
+in the left column. Its original 16×16 transparent glyph (`textures/gui/save_icon.png`, drawn
+by the GUI generator) is a blue floppy disk with metal shutter, cream label and coral stroke.
+The button carries no visible label; hovering it shows `Apply & Save` in English and
+`应用并保存` in Simplified Chinese. Clicking still serializes and saves the complete settings
+document; the notice moves below the redstone control.
+
+**Redstone gate.** `RedstoneMode` has `ON`, `OFF` and `IGNORE`, persisted as `redstoneMode` in
+settings format version 3. Version 1 and 2 rows migrate with `IGNORE`, preserving old behavior;
+version 3 requires an explicit valid value. A 70×30 two-line button in the left column at
+(2, 116) shows `Redstone` plus the current mode (`On`, `Off`, `No effect`; Chinese `红石` plus
+`开`, `关`, `无影响`). Clicking cycles `IGNORE -> ON -> OFF -> IGNORE`. Like the other controls,
+the change is local until the floppy button saves it. Its hover tooltip explains the current
+mode and the cycle.
+
+Semantics: `IGNORE` leaves every configured `Face enabled` master alone regardless of power.
+`ON` forces every face master on while any adjacent redstone signal powers the port and off
+without power. `OFF` is the inverse: powered forces every face master off, unpowered forces
+them on. This is one whole-block override, not six separate redstone controls. For all modes,
+each face's `Accept input` / `Enable output` channel switches and output classification still
+apply underneath; the gate can enable a face whose configured master is off, but it cannot turn
+on a disabled input or output channel. Passive input checks the live signal on every call;
+active output checks once per runtime tick before any face is processed. Power is read with
+`ServerLevel.hasNeighborSignal`; no per-tick rate allowance is added, and settings stay in the
+database row, never block-entity NBT beyond the fixed port id.
+
+**Localization and inventory tooltips.** Simplified Chinese now names the Extender
+`无限存储扩展方块`; its English name and registry id stay `Infinite Storage Extender` and
+`extender_block`. The IO Port retains the approved `Infinite Storage IO Port` name and
+`io_block` id. The real-inventory tooltip bug was a client render omission, not missing data:
+in Minecraft 1.21.1 `AbstractContainerScreen.render` does not itself call `renderTooltip` for
+slots (vanilla `InventoryScreen` calls it explicitly). `IoScreen.render` now calls
+`renderTooltip(gui, mouseX, mouseY)` after `super.render`, restoring vanilla item tooltips on
+the 36 real player-inventory slots, ghost stack tooltips, and the bound record-id line.
+
+**Mining and particles.** All three blocks now use `strength(2.0F, 3.0F)` and no
+`requiresCorrectToolForDrops`, matching oak planks' hardness 2.0, explosion resistance 3.0 and
+unrestricted drops. A generated block tag adds all three ids to `minecraft:mineable/axe`, so
+axes apply the standard wooden-block mining speedup. The purple main-block break particles
+came from a missing model particle alias: the plain `cube` parent references six directional
+textures but no `particle`, while `cube_all` supplies one. Datagen now emits the main block's
+explicit `particle = simple_infinite_storage:block/storage_block_side`; Extender and I/O inherit
+their `#all` particle from `cube_all`. The maintainer confirmed in game that break particles
+are now correct.
+
+**Recipes.** Extender keeps the four-iron cross around a storage-block-tag core but now yields
+8 per craft instead of 2. I/O Port is now shaped ` I / ISI / H` on a 3×3 grid: three iron
+ingots at top, left and right, an Infinite Storage Block core in the centre, and one hopper
+directly below. `I`, `S`, `H` are tags `c:ingots/iron`,
+`simple_infinite_storage:storage_blocks` and `simple_infinite_storage:hoppers`; the old
+redstone-dust ingredient is gone. Generated recipe, recipe advancement and item tags were
+refreshed via `runData`.
+
+**Verification.** Final `build` passes 68 tests with zero failures/errors/skips and no new
+compiler warnings. Added coverage checks JSON round-trip of the redstone mode, strict refusal
+of missing/unknown modes, v1/v2 migration to `IGNORE`, all cycle transitions and truth-table
+outcomes; an embedded-server integration test places a real redstone block beside a real
+I/O block and proves global override of configured face masters for both passive input and
+ticked output under ON/OFF plus restored delivery on power return. Other tests assert all
+three blocks' statelessness, oak-plank destroy speed/resistance/tool policy, runtime
+`mineable/axe` membership, the explicit particle alias, generated recipes' outputs (8 and 1)
+and new Chinese/English strings. The live Prism client (Chinese locale) showed the square
+floppy icon with localized tooltip, the two-line redstone button cycling through all three
+modes, green six-face save notice below it, and persisted ON after closing and reopening the
+port before being reset to IGNORE. Hovering a real player backpack/hotbar stack inside the I/O
+editor then displayed its item tooltip normally. The final deployed jar was relaunched and
+loaded the saved world cleanly. Physical axe break timing and redstone power in the graphical
+client were not separately stopwatch-tested; they are covered by the runtime properties/tag
+and embedded-server redstone integration test above.
