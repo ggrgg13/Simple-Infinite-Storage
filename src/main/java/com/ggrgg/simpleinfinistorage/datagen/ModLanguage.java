@@ -18,8 +18,8 @@ public final class ModLanguage extends LanguageProvider {
     protected void addTranslations() {
         boolean zh = "zh_cn".equals(locale);
         addBlock(ModBlocks.STORAGE_BLOCK, zh ? "无限存储方块" : "Infinite Storage Block");
-        addBlock(ModBlocks.IO_BLOCK, zh ? "存储输入输出端口" : "Storage I/O Port");
-        addBlock(ModBlocks.EXTENDER_BLOCK, zh ? "存储扩展方块" : "Storage Extender");
+        addBlock(ModBlocks.IO_BLOCK, "Infinite Storage IO Port");
+        addBlock(ModBlocks.EXTENDER_BLOCK, "Infinite Storage Extender");
         add("itemGroup.simple_infinite_storage", zh ? "简单无限存储" : "Simple Infinite Storage");
         add("message.simple_infinite_storage.copy_disabled",
                 zh ? "复制已关闭：该存储记录已有其他生效的方块。" : "Copying is disabled: this record already has another active block.");
@@ -82,7 +82,7 @@ public final class ModLanguage extends LanguageProvider {
                 zh ? "写入队列暂满，删除未执行。" : "Write queue is busy; deletion was not performed.");
         add("message.simple_infinite_storage.structure_invalid",
                 zh ? "扩展结构无效：需要恰好一个已加载的主存储方块。" : "Invalid extension structure: exactly one loaded main storage block is required.");
-        add("screen.simple_infinite_storage.io_settings", zh ? "存储输入输出端口" : "Storage I/O Port");
+        add("screen.simple_infinite_storage.io_settings", "Infinite Storage IO Port");
         add("io.on", zh ? "开" : "On");
         add("io.off", zh ? "关" : "Off");
         add("io.all_on", zh ? "全部开启" : "All on");

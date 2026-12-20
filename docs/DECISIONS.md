@@ -836,7 +836,9 @@ maintainer.
 
 **Status:** Accepted and implemented (maintainer design review, 2026-12). Supersedes the
 single-input/single-target and JSON-selector UI parts of ADR-021/ADR-022; their core
-non-readable-gateway and tick-budget rules remain.
+non-readable-gateway and tick-budget rules remain. The editor dimensions/geometry, ghost
+left-click removal and block-art/name decisions below are amended by ADR-029; the face model,
+classification semantics and real-menu guarantees remain.
 
 **Faces.** Version-2 port settings contain six independent endpoints (`up`, `down`, `north`,
 `east`, `south`, `west`), each with `enabled`, `inputEnabled`, `outputEnabled` and its own output
@@ -894,3 +896,67 @@ conservation checks. Live client smoke test verified the bright untinted vanilla
 overlay visible, real inventory pickup returning the stack to its original slot, carried-stack
 copy into a ghost slot without consumption, and Apply & save's six-face success notice.
 Actual JEI drag gesture and full multi-scale interaction remain for maintainer verification.
+
+## ADR-029 · Remodeled stateless block art, compact I/O editor and record-ID tooltip
+
+**Status:** Accepted and implemented (maintainer approved the texture draft, 2026-12). Amends
+the ADR-028 editor geometry/art and supersedes its registry-ID tooltip wording and the older
+plain-wood art described in ADR-027. Registry ids and all storage semantics are unchanged.
+
+**Original block art.** `scripts/generate_block_textures.py` draws four new original 16×16
+RGBA textures from explicit palettes and hand-directed patterns; nothing is sampled from
+Minecraft or another mod. All three blocks share a two-pixel dark chest-style walnut frame with
+a warm upper-left lip and lower-right shadow. The main storage block has an original oak 3×3
+crafting lattice on its top: nine recessed dark wells and a raised warm-oak grid inside the dark
+frame. Its other five faces share one honey-oak grain vortex: two grain arms curl around a
+near-black core. The Extender maps one staggered horizontal oak-board texture to all six faces.
+The I/O port maps one cold-steel, top-down funnel texture to all six faces: a single lit rolled
+lip, a turned descending cone, a dark throat and four domed rivets. This resolves the wording
+"all faces identical": the main block has no horizontal front, its four sides and underside
+are identical, while its top is distinct; Extender and I/O are fully `cube_all`.
+
+**Stateless blocks and models.** `MainStorageBlock` and `IoBlock` no longer define or rotate a
+horizontal `facing` property; `ExtenderBlock` was already stateless. Datagen emits a plain
+`cube` model for the main block (top = crafting lattice, the other five faces = vortex) and
+`cube_all` for Extender and I/O. Resource cleanup removes the obsolete front/bottom/IO texture
+variants; the canonical mod ids `storage_block`, `extender_block` and `io_block` do not change.
+The existing disposable world, whose blocks were saved before the property removal, loaded and
+rendered correctly in the live client.
+
+**Display names and tooltip.** Both locales display `Infinite Storage Block`,
+`Infinite Storage Extender`, `Infinite Storage IO Port` (the last two renamed from Storage
+Extender and Storage I/O Port); the I/O screen translation uses the same new name. A bound
+`StorageBlockItem` now appends its 32-lowercase-hex-digit `RecordId` from the `record_id`
+component to the tooltip instead of the item registry id. A fresh unbound item has no database
+record by policy and therefore shows no added id line until placement allocates one. JEI's own
+advanced debug overlay may still list an item's registry key; that third-party diagnostic is
+not our tooltip.
+
+**Compact editor.** The vanilla-grey I/O screen is now 314×232 (was 320×232), with the right
+control column shifted six pixels left to x=80. The face cross swaps North to the top position
+and Up to the middle position; West/East flank Up, Down is lower-left and South lower-centre.
+The vertical divider moves from x=80/81 to x=75/76, directly beside the face-button cluster.
+`Apply & save` shrinks from 74 to 70 pixels wide (x=2, y=92). A first draft at 66 pixels clipped
+the leading `A` in the live client, so the final width keeps the full label visible while still
+meeting the narrower brief. Its success/error notice wraps in a 66-pixel left column.
+The 36 real inventory slots move from x=79 to x=76 to stay centred in the narrower window;
+the two ghost rows move from x=148 to x=142 and the JEI hit-rectangle helper follows them.
+
+**Ghost gestures.** Left-click on a ghost with an empty cursor now clears that ghost, just as
+right-click clears with any cursor. With a real stack on the cursor, left-click still copies
+its prototype into the ghost without consuming or moving it, preserving the ADR-028 gesture.
+Dragging from a real inventory slot and releasing over a ghost still copies the held prototype.
+The player inventory remains a real `IoMenu`; only the two classification rows are ghost slots.
+
+**Verification.** `build` passes with 64 tests, zero failures/errors/skips. The added stateless
+block test asserts all three default block states have no properties; the revised tooltip test
+asserts a bound item contains its record id and never the registry item id, and a fresh item
+does not claim an id. The live Prism `link test` client running the deployed jar rendered all
+new textures on existing placed blocks and the final compact editor with JEI visible, N above U,
+the divider beside the buttons and the full `Apply & save` label readable. Empty-hand
+left-click removed the occupied ghost; picking a real hotbar stack and clicking the ghost
+copied it while the carried stack remained on the cursor, and clicking the original slot
+returned it. Apply & save showed the green all-six-faces notice without crossing the divider.
+A stack bound via `/give` to `RecordId` `00000000075bcd15000000003ade68b1` displayed that exact
+hex line in its live tooltip; a fresh creative item did not. Actual JEI drag, pipe automation,
+JEI rendering on other scales and non-Windows execution remain outside this verification.

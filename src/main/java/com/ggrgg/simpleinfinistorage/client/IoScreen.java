@@ -30,17 +30,24 @@ import org.lwjgl.glfw.GLFW;
  * Original vanilla-grey I/O editor on a real player-inventory menu. Six face buttons stay on the
  * left; clicking changes the main panel. Only the two classification rows are ghost slots: real
  * inventory clicks belong to vanilla, and a stack on the cursor can be dropped onto a ghost slot
- * to copy its prototype without consuming the held stack. Text search and backend semantics live
- * outside this client class. The menu also makes JEI render its normal recipe/bookmark overlay.
+ * to copy its prototype without consuming the held stack. Left-clicking a ghost with an empty
+ * cursor removes it, as does right-clicking with anything on the cursor. Text search and backend
+ * semantics live outside this client class. The menu also makes JEI render its normal recipe and
+ * bookmark overlay.
  */
 public final class IoScreen extends AbstractContainerScreen<IoMenu> {
     private static final ResourceLocation BACKGROUND = ResourceLocation.fromNamespaceAndPath(
             SimpleInfiniteStorage.MODID, "textures/gui/io_settings.png");
-    public static final int W = 320;
+    public static final int W = 314;
     public static final int H = 232;
-    public static final int GHOST_X = 148;
+    public static final int GHOST_X = 142;
     public static final int ROW1_Y = 54;
     public static final int ROW2_Y = 76;
+    private static final int RIGHT_X = 80;
+    private static final int APPLY_X = 2;
+    private static final int APPLY_WIDTH = 70;
+    private static final int NOTICE_X = 4;
+    private static final int NOTICE_WIDTH = 66;
     private static final int SLOT_STEP = 18;
     private static final int TITLE_COLOR = 0x404040;
     private static final int HINT_COLOR = 0x505050;
@@ -90,16 +97,16 @@ public final class IoScreen extends AbstractContainerScreen<IoMenu> {
             IoPortSettings.FaceSettings face = currentFace();
             face.enabled = !face.enabled;
             updateToggleLabels();
-        }).bounds(leftPos + 86, topPos + 8, 106, 18).build());
+        }).bounds(leftPos + RIGHT_X, topPos + 8, 106, 18).build());
         faceButton = (Button) renderables.get(renderables.size() - 1);
         addRenderableWidget(Button.builder(Component.translatable("io.all_on"), button -> {
             settings.allFacesEnabled(true);
             updateToggleLabels();
-        }).bounds(leftPos + 196, topPos + 8, 54, 18).build());
+        }).bounds(leftPos + RIGHT_X + 110, topPos + 8, 54, 18).build());
         addRenderableWidget(Button.builder(Component.translatable("io.all_off"), button -> {
             settings.allFacesEnabled(false);
             updateToggleLabels();
-        }).bounds(leftPos + 254, topPos + 8, 54, 18).build());
+        }).bounds(leftPos + RIGHT_X + 168, topPos + 8, 54, 18).build());
 
         for (Direction direction : FACE_ORDER) {
             int[] grid = faceGrid(direction);
@@ -113,16 +120,16 @@ public final class IoScreen extends AbstractContainerScreen<IoMenu> {
             IoPortSettings.FaceSettings face = currentFace();
             face.inputEnabled = !face.inputEnabled;
             updateToggleLabels();
-        }).bounds(leftPos + 86, topPos + 30, 110, 18).build();
+        }).bounds(leftPos + RIGHT_X, topPos + 30, 110, 18).build();
         addRenderableWidget(inputButton);
         outputButton = Button.builder(Component.empty(), button -> {
             IoPortSettings.FaceSettings face = currentFace();
             face.outputEnabled = !face.outputEnabled;
             updateToggleLabels();
-        }).bounds(leftPos + 200, topPos + 30, 110, 18).build();
+        }).bounds(leftPos + RIGHT_X + 114, topPos + 30, 110, 18).build();
         addRenderableWidget(outputButton);
 
-        int[] controlX = {86, 106, 126};
+        int[] controlX = {RIGHT_X, RIGHT_X + 20, RIGHT_X + 40};
         for (int row = 0; row < 2; row++) {
             final int rowIndex = row;
             int y = topPos + (row == 0 ? ROW1_Y : ROW2_Y);
@@ -146,7 +153,8 @@ public final class IoScreen extends AbstractContainerScreen<IoMenu> {
             addRenderableWidget(modeButtons[row]);
         }
 
-        searchBox = new EditBox(font, leftPos + 86, topPos + 100, 224, 16, Component.translatable("io.search"));
+        searchBox = new EditBox(font, leftPos + RIGHT_X, topPos + 100, 224, 16,
+                Component.translatable("io.search"));
         searchBox.setMaxLength(SearchQuery.MAX_LENGTH);
         searchBox.setHint(Component.translatable("io.search.hint"));
         searchBox.setTooltip(Tooltip.create(Component.translatable("io.search.restriction")));
@@ -159,15 +167,15 @@ public final class IoScreen extends AbstractContainerScreen<IoMenu> {
         addRenderableWidget(searchBox);
 
         addRenderableWidget(Button.builder(Component.translatable("io.apply"), this::apply)
-                .bounds(leftPos + 4, topPos + 92, 74, 20).build());
+                .bounds(leftPos + APPLY_X, topPos + 92, APPLY_WIDTH, 20).build());
         updateToggleLabels();
     }
 
     private static int[] faceGrid(Direction direction) {
         return switch (direction) {
-            case UP -> new int[]{27, 26};
+            case UP -> new int[]{27, 46};
             case WEST -> new int[]{7, 46};
-            case NORTH -> new int[]{27, 46};
+            case NORTH -> new int[]{27, 26};
             case EAST -> new int[]{47, 46};
             case DOWN -> new int[]{7, 66};
             case SOUTH -> new int[]{27, 66};
@@ -293,10 +301,10 @@ public final class IoScreen extends AbstractContainerScreen<IoMenu> {
                 }
             }
         }
-        gui.drawString(font, Component.translatable("io.search.legend.logic"), 86, 119, HINT_COLOR, false);
-        gui.drawString(font, Component.translatable("io.search.legend.terms"), 86, 128, HINT_COLOR, false);
+        gui.drawString(font, Component.translatable("io.search.legend.logic"), RIGHT_X, 119, HINT_COLOR, false);
+        gui.drawString(font, Component.translatable("io.search.legend.terms"), RIGHT_X, 128, HINT_COLOR, false);
         if (!notice.isEmpty()) {
-            gui.drawWordWrap(font, Component.literal(notice), 4, 116, 74,
+            gui.drawWordWrap(font, Component.literal(notice), NOTICE_X, 116, NOTICE_WIDTH,
                     noticeOk ? OK_COLOR : ERROR_COLOR);
         }
     }
@@ -370,8 +378,13 @@ public final class IoScreen extends AbstractContainerScreen<IoMenu> {
             if (button == 1) {
                 currentFilter().row(ghost[0]).setSlot(ghost[1], ItemStack.EMPTY);
             } else if (button == 0) {
-                // Copy the held prototype, never remove it: only this filter slot is a ghost.
-                copyCarriedIntoGhost(ghost[0], ghost[1]);
+                if (menu.getCarried().isEmpty()) {
+                    // Empty-hand left click removes the ghost, symmetric with right-click.
+                    currentFilter().row(ghost[0]).setSlot(ghost[1], ItemStack.EMPTY);
+                } else {
+                    // With a real stack held, left click copies its prototype and never consumes it.
+                    copyCarriedIntoGhost(ghost[0], ghost[1]);
+                }
             }
             return true;
         }

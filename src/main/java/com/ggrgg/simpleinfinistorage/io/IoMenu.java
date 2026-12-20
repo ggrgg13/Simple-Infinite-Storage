@@ -17,7 +17,7 @@ import net.minecraft.world.item.ItemStack;
  * this menu. The network extra data only carries the editor settings document and session id.
  */
 public final class IoMenu extends AbstractContainerMenu {
-    public static final int SLOT_X = 79;
+    public static final int SLOT_X = 76;
     public static final int MAIN_Y = 146;
     public static final int HOTBAR_Y = 208;
     public static final int MAIN_SLOTS = 27;

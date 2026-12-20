@@ -8,7 +8,6 @@ import com.ggrgg.simpleinfinistorage.storage.RecordId;
 import com.ggrgg.simpleinfinistorage.runtime.StorageService;
 
 import net.minecraft.ChatFormatting;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.BlockItem;
@@ -32,10 +31,13 @@ public final class StorageBlockItem extends BlockItem {
     public void appendHoverText(ItemStack stack, Item.TooltipContext context, List<Component> tooltip,
             TooltipFlag flag) {
         super.appendHoverText(stack, context, tooltip, flag);
-        // Show the registry id, not a bound record id: every variant (fresh, bound or copied)
-        // keeps the same item id, which is what commands and recipe viewers resolve.
-        tooltip.add(Component.literal(BuiltInRegistries.ITEM.getKey(this).toString())
-                .withStyle(ChatFormatting.DARK_GRAY));
+        // Show the unique storage record this item refers to, never the generic block/item
+        // registry id. A fresh unbound item has no record yet by policy, so it gets no id
+        // line until placement allocates one or a bound/copied item supplies the component.
+        RecordId recordId = stack.get(ModComponents.RECORD_ID.get());
+        if (recordId != null) {
+            tooltip.add(Component.literal(recordId.toString()).withStyle(ChatFormatting.DARK_GRAY));
+        }
     }
 
     @Override

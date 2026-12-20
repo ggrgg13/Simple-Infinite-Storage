@@ -347,9 +347,10 @@ Storage** — a searchable item grid, familiar take/put gestures, amounts on the
 crafting in the same window. The terminal's silhouette is a narrow left control rail beside a
 light container with a search header, item grid and lower crafting bay. Colours, bevels, icons
 and composition are original, built from the vanilla container palette; no upstream code,
-text, icons or textures are copied (ADR-020, ADR-026). The maintainer asked for an AE-like
-shape with vanilla chest-UI colours and a plain wooden block-art direction; final block and
-screen art is still a discussion item (Q-21).
+text, icons or textures are copied (ADR-020, ADR-026). The maintainer approved the final
+art direction (Q-21, ADR-029): a compact vanilla chest-UI silhouette, original dark-chest-framed
+blocks (oak crafting-lattice top and oak-grain vortex, oak-board Extender, iron-funnel I/O)
+and a vanilla-grey non-blurred editor. These are implemented and observed in the live client.
 
 ### No distance gate (accepted, ADR-019)
 

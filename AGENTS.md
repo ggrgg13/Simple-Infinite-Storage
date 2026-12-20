@@ -62,12 +62,16 @@ commit generated output, dev runs, database files or a broken build. Do not push
 
 The storage engine, main block terminal/crafting, administration commands and copying recipe,
 I/O port with built-in selectors, and Extender structure logic are implemented. The JUnit and
-embedded-server integration suite is green (63 tests). The terminal now uses a compact
+embedded-server integration suite is green (64 tests). The terminal now uses a compact
 caption-free vanilla container UI with a real 3x3 crafting grid, screen-height-adaptive
 scrollable viewport (1–12 rows), row scrolling and per-block preferences (ADR-027); ghost
 crafting is removed. Shaped recipes are
-tag-driven (ADR-025) and the approved plain-wood block art plus vanilla-grey non-blurred I/O
-settings editor are implemented. Per ADR-028 the I/O port has six independent faces, passive
+tag-driven (ADR-025) and the approved original dark-chest-framed block art plus compact
+vanilla-grey non-blurred I/O settings editor are implemented (ADR-029). All three blocks are
+stateless with no facing; the main block's top is an oak crafting lattice while its other five
+faces carry an oak-grain vortex, and Extender/I/O each share one texture on all six faces.
+Bound storage items show their 32-hex-digit database record id in the tooltip; fresh items have
+no id until placement. Per ADR-028 the I/O port has six independent faces, passive
 unlimited input, visual output classification (two ghost rows plus AE-style text) and optional
 JEI ghost dragging; output speed and tick budgets remain. Terminal manual testing is largely handed to the maintainer;
 remaining work includes third-party interaction-mod/pipe runtime checks, Linux/WSL execution

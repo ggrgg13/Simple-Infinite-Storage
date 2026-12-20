@@ -28,7 +28,7 @@ W, H = 214, 286
 BODY_X, BODY_W = 24, 190
 CELL = 18
 STORAGE_ROWS = 7
-IO_W, IO_H = 320, 232
+IO_W, IO_H = 314, 232
 
 
 def slot(draw, item_x, item_y):
@@ -64,19 +64,20 @@ def generate_io():
     image = Image.new("RGBA", (IO_W, IO_H), TRANSPARENT)
     draw = ImageDraw.Draw(image)
     draw_container_body(draw, 0, IO_W, IO_H)
-    # Recessed upright groove separates the permanent left panel from the main controls.
-    draw.line((80, 8, 80, 136), fill=SHADOW)
-    draw.line((81, 8, 81, 136), fill=WHITE)
+    # Recessed upright groove sits directly beside the six face buttons, leaving a narrow
+    # left column for the compact Apply & save button and its wrapped notice.
+    draw.line((75, 8, 75, 136), fill=SHADOW)
+    draw.line((76, 8, 76, 136), fill=WHITE)
     # Two rows of nine ghost targets sit right of their square row controls.
     for y in (54, 76):
         for col in range(9):
-            slot(draw, 148 + col * 18, y)
-    # Coordinates match IoMenu's 36 real player-inventory slots exactly.
+            slot(draw, 142 + col * 18, y)
+    # Coordinates match IoMenu's 36 real player-inventory slots exactly, centred in 314 px.
     for row in range(3):
         for col in range(9):
-            slot(draw, 79 + col * 18, 146 + row * 18)
+            slot(draw, 76 + col * 18, 146 + row * 18)
     for col in range(9):
-        slot(draw, 79 + col * 18, 208)
+        slot(draw, 76 + col * 18, 208)
     IO_OUT.parent.mkdir(parents=True, exist_ok=True)
     image.save(IO_OUT)
     print(f"wrote {IO_OUT} ({IO_W}x{IO_H})")

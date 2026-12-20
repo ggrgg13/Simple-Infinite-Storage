@@ -16,12 +16,11 @@ public final class ModBlockStates extends BlockStateProvider {
 
     @Override
     protected void registerStatesAndModels() {
-        ModelFile storage = models().orientableWithBottom("storage_block", texture("storage_block_side"),
-                texture("storage_block_front"), texture("storage_block_bottom"), texture("storage_block_top"));
-        horizontalBlock(ModBlocks.STORAGE_BLOCK.get(), storage);
-        ModelFile io = models().orientableWithBottom("io_block", texture("io_block_side"),
-                texture("io_block_front"), texture("io_block_bottom"), texture("io_block_top"));
-        horizontalBlock(ModBlocks.IO_BLOCK.get(), io);
+        ResourceLocation vortex = texture("storage_block_side");
+        ModelFile storage = models().cube("storage_block", vortex, texture("storage_block_top"),
+                vortex, vortex, vortex, vortex);
+        simpleBlock(ModBlocks.STORAGE_BLOCK.get(), storage);
+        simpleBlock(ModBlocks.IO_BLOCK.get(), models().cubeAll("io_block", texture("io_block")));
         simpleBlock(ModBlocks.EXTENDER_BLOCK.get(), models().cubeAll("extender_block", texture("extender_block")));
     }
 

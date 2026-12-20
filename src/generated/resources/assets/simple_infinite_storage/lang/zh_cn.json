@@ -1,6 +1,6 @@
 {
-  "block.simple_infinite_storage.extender_block": "存储扩展方块",
-  "block.simple_infinite_storage.io_block": "存储输入输出端口",
+  "block.simple_infinite_storage.extender_block": "Infinite Storage Extender",
+  "block.simple_infinite_storage.io_block": "Infinite Storage IO Port",
   "block.simple_infinite_storage.storage_block": "无限存储方块",
   "command.simple_infinite_storage.delete.bound": "该记录仍被 %s 个已知方块绑定；强制删除请追加 force（这些方块将失效）。",
   "command.simple_infinite_storage.delete.done": "已删除记录 %s；文件收缩稍后由 SQLite 复用页面完成。",
@@ -58,7 +58,7 @@
   "message.simple_infinite_storage.invalid_binding": "该方块没有有效的存储绑定。",
   "message.simple_infinite_storage.structure_invalid": "扩展结构无效：需要恰好一个已加载的主存储方块。",
   "message.simple_infinite_storage.unavailable": "存储数据库当前不可用。",
-  "screen.simple_infinite_storage.io_settings": "存储输入输出端口",
+  "screen.simple_infinite_storage.io_settings": "Infinite Storage IO Port",
   "screen.simple_infinite_storage.terminal": "存储终端",
   "terminal.autofocus.tooltip": "打开时自动聚焦搜索栏：%s",
   "terminal.autorefill.tooltip": "合成自动补充（优先消耗存储）：%s",

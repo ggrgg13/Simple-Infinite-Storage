@@ -1,6 +1,6 @@
 {
-  "block.simple_infinite_storage.extender_block": "Storage Extender",
-  "block.simple_infinite_storage.io_block": "Storage I/O Port",
+  "block.simple_infinite_storage.extender_block": "Infinite Storage Extender",
+  "block.simple_infinite_storage.io_block": "Infinite Storage IO Port",
   "block.simple_infinite_storage.storage_block": "Infinite Storage Block",
   "command.simple_infinite_storage.delete.bound": "Record is still bound to %s known blocks; append force to delete anyway (those blocks become invalid).",
   "command.simple_infinite_storage.delete.done": "Deleted record %s; SQLite reclaims pages for reuse later.",
@@ -58,7 +58,7 @@
   "message.simple_infinite_storage.invalid_binding": "This block has no valid storage binding.",
   "message.simple_infinite_storage.structure_invalid": "Invalid extension structure: exactly one loaded main storage block is required.",
   "message.simple_infinite_storage.unavailable": "The storage database is currently unavailable.",
-  "screen.simple_infinite_storage.io_settings": "Storage I/O Port",
+  "screen.simple_infinite_storage.io_settings": "Infinite Storage IO Port",
   "screen.simple_infinite_storage.terminal": "Storage Terminal",
   "terminal.autofocus.tooltip": "Auto-focus search on open: %s",
   "terminal.autorefill.tooltip": "Crafting auto-refill (consume storage first): %s",

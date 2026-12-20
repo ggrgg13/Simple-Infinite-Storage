@@ -1,196 +1,312 @@
-"""Draws original, plain wooden block textures (16x16) for Simple Infinite Storage.
+"""Draws the original 16x16 block textures for Simple Infinite Storage.
 
-The art direction is ordinary workshop furniture: warm oak cabinetry for the main storage
-block, a plainer spruce crate for Extenders and a wooden I/O housing with a small iron port.
-All pixels are generated from the palettes and patterns below; no external textures are used.
+Art direction (maintainer-approved draft, ADR-029): a shared dark chest-style frame around
+three workshop materials. The main block's top is an original 3x3 oak crafting lattice drawn
+inside that frame; every other main-block face is a honey-oak grain vortex winding into a
+near-black core. Extenders are clad in staggered horizontal oak boards, and the I/O port is a
+cold riveted iron funnel mouth. Nothing is sampled from Minecraft or any other mod: every
+pixel comes from the palettes and patterns below.
+
+Run with a Python that has Pillow installed:
+    python scripts/generate_block_textures.py
 """
 
+from __future__ import annotations
+
+import math
 from pathlib import Path
-import hashlib
 
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 TEX = ROOT / "src/main/resources/assets/simple_infinite_storage/textures/block"
 
-OAK = [(92, 67, 38), (126, 93, 56), (159, 124, 78), (181, 146, 94), (200, 168, 115), (219, 190, 139)]
-SPRUCE = [(55, 38, 22), (80, 56, 33), (108, 77, 46), (128, 93, 57), (146, 109, 69), (164, 126, 84)]
-IRON = [(49, 53, 58), (88, 95, 102), (134, 142, 149), (177, 186, 192), (218, 225, 229)]
+
+def hx(s: str) -> tuple[int, int, int, int]:
+    s = s.lstrip("#")
+    return (int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16), 255)
 
 
-def grain(x, y, salt):
-    """Deterministic small variation, like hand-placed wood pixels."""
-    digest = hashlib.sha256(f"{salt}:{x}:{y}".encode()).digest()[0]
-    return digest % 7
+def mix(a, b, t):
+    return tuple(round(a[i] + (b[i] - a[i]) * t) for i in range(4))
 
 
-def wood(width, height, palette, salt, seam_every=4, vertical=False):
-    image = Image.new("RGBA", (width, height), palette[3] + (255,))
-    px = image.load()
-    for y in range(height):
-        for x in range(width):
-            a, b = (y, x) if vertical else (x, y)
-            index = 2 + (grain(a, b, salt) + (b // 3) % 3 - 1) // 2
-            index = max(1, min(4, index))
-            px[x, y] = palette[index] + (255,)
-            across = x if vertical else y
-            if seam_every and across % seam_every == 0 and y not in (0, height - 1):
-                px[x, y] = palette[1] + (255,)
-            elif seam_every and across % seam_every == 1 and y not in (0, 1, height - 1):
-                px[x, y] = palette[4] + (255,)
-    return image
+# ---------------------------------------------------------------------------
+# Shared dark chest-style frame
+# ---------------------------------------------------------------------------
+
+OUTER_TOP = hx("2d1b13")
+OUTER_TOP_GLINT = hx("372117")
+OUTER_LEFT = hx("3b2418")
+OUTER_RIGHT = hx("21140e")
+OUTER_BOTTOM = hx("1b110c")
+OUTER_CORNER = hx("160e0a")
+
+INNER_TOP = hx("774a2b")
+INNER_TOP_HI = hx("8a5732")
+INNER_LEFT = hx("6a4127")
+INNER_RIGHT = hx("352117")
+INNER_BOTTOM = hx("3d2619")
 
 
-def frame(image, palette, inset=0, light=True):
-    px = image.load()
-    w, h = image.size
-    for i in range(inset + 1):
-        col_dark = palette[0] if i == inset else palette[1]
-        col_light = palette[5] if light and i == inset else palette[4]
-        for x in range(i, w - i):
-            px[x, i] = col_dark + (255,)
-            px[x, h - 1 - i] = (palette[1] if i == inset else palette[2]) + (255,)
-        for y in range(i, h - i):
-            px[i, y] = col_dark + (255,)
-            px[w - 1 - i, y] = (palette[1] if i == inset else palette[2]) + (255,)
-        if i == inset:
-            for x in range(i + 1, w - i - 1):
-                px[x, i] = col_dark + (255,)
-            for y in range(i + 1, h - i - 1):
-                px[i, y] = col_light + (255,)
-    # Rounded dark corners, simple pixel-art cabinet silhouette.
-    for x, y in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)):
-        px[x, y] = palette[0] + (255,)
+def chest_frame():
+    """Two-pixel walnut border: dark silhouette, warm lit lip, shadowed lower-right."""
+    im = Image.new("RGBA", (16, 16), hx("00000000"))
+    p = im.load()
+    for x in range(1, 15):
+        p[x, 0] = OUTER_TOP_GLINT if x in (3, 4, 9, 10) else OUTER_TOP
+        p[x, 15] = OUTER_BOTTOM
+    for y in range(1, 15):
+        p[0, y] = OUTER_LEFT
+        p[15, y] = OUTER_RIGHT
+    for x, y in ((0, 0), (15, 0), (0, 15), (15, 15)):
+        p[x, y] = OUTER_CORNER
+
+    for x in range(1, 15):
+        p[x, 1] = INNER_TOP_HI if x in (1, 2, 6, 7, 8) else INNER_TOP
+        p[x, 14] = INNER_BOTTOM
+    for y in range(1, 15):
+        p[1, y] = INNER_TOP_HI if y in (1, 6, 7) else INNER_LEFT
+        p[14, y] = INNER_RIGHT
+    p[1, 1] = hx("94603a")
+    p[14, 1] = hx("5f3b23")
+    p[1, 14] = hx("4a2e1d")
+    p[14, 14] = hx("2b1a12")
+    return im
+
+
+# ---------------------------------------------------------------------------
+# Infinite Storage Block, top: original oak 3x3 crafting lattice in the frame
+# ---------------------------------------------------------------------------
+
+def storage_top():
+    im = chest_frame()
+    p = im.load()
+
+    # Oiled oak margin between the dark chest frame and the inset lattice.
+    warm = [hx(c) for c in ("d6a468", "dfb075", "e8bd82", "edd0a0", "f1d39b", "c6935d")]
+    for y in range(2, 14):
+        for x in range(2, 14):
+            p[x, y] = warm[2]
+    for x in range(2, 14):
+        p[x, 2] = warm[3] if x in (2, 3, 6, 7, 10, 13) else warm[2]
+        p[x, 13] = hx("a16f43") if x in (4, 5, 8, 9, 12) else hx("aa7748")
+    for y in range(2, 14):
+        p[2, y] = hx("d2a065") if y in (3, 4, 8, 9) else hx("c4925c")
+        p[13, y] = hx("a06e42") if y in (3, 4, 8, 9, 12) else hx("9b693f")
+    p[2, 2] = hx("f4d79f")
+    p[3, 2] = hx("ecc68c")
+    p[2, 3] = hx("e3b67c")
+    p[13, 2] = hx("c79a68")
+    p[13, 13] = hx("855a38")
+    p[2, 13] = hx("b38454")
+
+    # Raised 3x3 lattice: cherry-oak highlights on a lighter rim.
+    line_h = hx("eac087")
+    line_h_glint = hx("f5d7a1")
+    line_v = hx("d7a66a")
+    for pos in (3, 6, 9, 12):
+        for i in range(3, 13):
+            if pos == 12:
+                col_h = hx("a36f43")
+                col_v = hx("99673e")
+            elif pos == 3:
+                col_h = hx("f0cb91")
+                col_v = hx("e2b57b")
+            else:
+                col_h = line_h
+                col_v = line_v
+            p[i, pos] = col_h
+            p[pos, i] = col_v
+    for yy in (6, 9):
+        for xx in (3, 6, 9, 12):
+            p[xx, yy] = line_h_glint if xx != 12 and yy != 12 else hx("c1905c")
+    for xx in (6, 9):
+        for yy in (6, 9):
+            p[xx, yy] = hx("f5d7a1")
+    for xx in (3, 12):
+        p[xx, 3] = hx("f3d39c") if xx == 3 else hx("ad7b4b")
+        p[xx, 12] = hx("c08d59") if xx == 3 else hx("8e603c")
+    for yy in (3, 12):
+        p[3, yy] = hx("efc88e")
+        p[12, yy] = hx("a57447")
+    p[3, 3] = hx("fbe2ae")
+    p[12, 3] = hx("c49865")
+    p[3, 12] = hx("d5a56c")
+    p[12, 12] = hx("8e603c")
+
+    # Nine recessed square wells. Top-left walls fall into shadow; lower-right walls
+    # catch warm bounce light, so each 2x2 well reads as carved depth.
+    for cell_y in (4, 7, 10):
+        for cell_x in (4, 7, 10):
+            shift = ((cell_x + cell_y) // 3) % 2
+            p[cell_x, cell_y] = hx("2a1710") if shift == 0 else hx("2e1910")
+            p[cell_x + 1, cell_y] = hx("3d2216")
+            p[cell_x, cell_y + 1] = hx("412518")
+            p[cell_x + 1, cell_y + 1] = hx("5a3621") if shift == 0 else hx("623c25")
+    return im
+
+
+# ---------------------------------------------------------------------------
+# Infinite Storage Block, sides/bottom: oak grain vortex around a dark core
+# ---------------------------------------------------------------------------
+
+SWIRL = [hx(c) for c in (
+    "0f0c0d",  # event-horizon black
+    "1c1515",
+    "2f211b",
+    "49301f",
+    "684323",
+    "88602f",
+    "aa7d3f",
+    "cc9f59",
+    "eac481",
+    "f7dba0",  # honey-grain glint
+)]
+
+
+def storage_side():
+    im = chest_frame()
+    p = im.load()
+    for iy in range(12):
+        for ix in range(12):
+            dx = ix - 5.5
+            dy = iy - 5.5
+            r = math.hypot(dx, dy)
+            theta = math.atan2(dy, dx)
+            # Two broad honey-coloured grain arms wind around the dark core. A linear
+            # twist keeps the arms open and legible at 16 px; the radial falloff pulls
+            # both highlights down into the dark centre.
+            phase = 2.0 * theta + 1.46 * r + 0.32
+            arm = 0.5 + 0.5 * math.cos(phase)
+            arm = arm ** 1.35
+            rim = max(0.0, min(1.0, (r - 1.1) / 5.9))
+            base = 0.9 + 6.35 * rim
+            swing = (arm - 0.38) * (2.1 + 2.8 * rim)
+            idx = base + swing
+            if r < 1.05:
+                idx = 0.15 + 0.75 * arm
+            lo = max(0, min(len(SWIRL) - 1, int(idx)))
+            col = mix(SWIRL[lo], SWIRL[min(len(SWIRL) - 1, lo + 1)], idx - lo)
+            p[ix + 2, iy + 2] = col
+    return im
+
+
+# ---------------------------------------------------------------------------
+# Infinite Storage Extender: staggered honey-oak boards on every face
+# ---------------------------------------------------------------------------
+
+OAK = dict(zip("0123456", [hx(c) for c in (
+    "4d2f1c", "653f27", "83552f", "a37145", "b88955", "cf9f68", "e2b67d",
+)]))
+
+
+def extender():
+    im = chest_frame()
+    p = im.load()
+    rows = [
+        "555455655445",
+        "443434433443",
+        "011101011120",
+        "455556655455",
+        "434443543443",
+        "101110121101",
+        "555455554455",
+        "443443434443",
+        "012101112120",
+        "455565545555",
+        "434443443443",
+        "111012101111",
+    ]
+    grid = [list(r) for r in rows]
+    # Staggered end joints: dark one-pixel seams with a lit neighbour on the right.
+    for board, joint in enumerate((5, 10, 3, 8)):
+        top = board * 3
+        grid[top][joint] = "2"
+        grid[top + 1][joint] = "0"
+        if joint + 1 < 12:
+            grid[top][joint + 1] = "6" if grid[top][joint + 1] in "45" else grid[top][joint + 1]
+    # A few hand-placed grain flecks break mechanical regularity.
+    for yy, xx, ch in ((1, 8, "2"), (1, 9, "2"), (4, 2, "2"), (7, 6, "3"),
+                       (7, 7, "2"), (10, 4, "2"), (10, 5, "2"), (0, 9, "6"),
+                       (3, 6, "6"), (6, 1, "6"), (9, 2, "6")):
+        grid[yy][xx] = ch
+    for iy in range(12):
+        for ix in range(12):
+            p[ix + 2, iy + 2] = OAK[grid[iy][ix]]
+    return im
+
+
+# ---------------------------------------------------------------------------
+# Infinite Storage IO Port: cold riveted iron funnel mouth on every face
+# ---------------------------------------------------------------------------
+
+STEEL = [hx(c) for c in (
+    "12171c",  # throat
+    "202830",
+    "303b45",
+    "43505c",
+    "5b6a77",
+    "788793",
+    "9aa8b1",
+    "bec9cd",
+    "dde4e3",
+)]
+
+
+def io_port():
+    im = chest_frame()
+    p = im.load()
+    for iy in range(12):
+        for ix in range(12):
+            dx = ix - 5.5
+            dy = iy - 5.5
+            r = math.hypot(dx, dy)
+            facing = (-dx - dy) / (r * math.sqrt(2.0)) if r else 0.0
+            light = 0.5 + 0.5 * max(-1.0, min(1.0, facing))
+            if r < 1.05:
+                idx = 0.0 + light * 0.15
+            elif r < 2.05:
+                idx = 0.35 + light * 1.15
+            elif r < 3.05:
+                idx = 0.9 + light * 1.65
+            elif r < 4.05:
+                # A faint machined step gives the cone a readable turned edge.
+                idx = 1.55 + light * 2.3 + 0.25
+            elif r < 5.05:
+                idx = 2.15 + light * 2.9
+            elif r < 6.05:
+                # Single bright rolled lip, lit from the upper-left.
+                idx = 4.15 + light * 3.75
+            else:
+                idx = 2.05 + light * 1.55
+            lo = int(idx)
+            col = mix(STEEL[lo], STEEL[min(len(STEEL) - 1, lo + 1)], idx - lo)
+            p[ix + 2, iy + 2] = col
+    # Four domed rivets on the flange corners: a tiny light-to-shadow ramp,
+    # not a checkerboard, so they stay hardware rather than decoration.
+    dome = ((4, 5, 3), (5, 7, 4), (2, 3, 1))
+    for rvx, rvy in ((3, 3), (12, 3), (3, 12), (12, 12)):
+        for oy in range(-1, 2):
+            for ox in range(-1, 2):
+                p[rvx + ox, rvy + oy] = STEEL[dome[oy + 1][ox + 1]]
+    return im
 
 
 def save(image, name):
     TEX.mkdir(parents=True, exist_ok=True)
     path = TEX / name
-    image.save(path)
+    image.save(path, optimize=True)
     print(f"wrote {path.relative_to(ROOT)}")
 
 
-def oak_top():
-    image = wood(16, 16, OAK, "storage-top", seam_every=4, vertical=True)
-    frame(image, OAK)
-    px = image.load()
-    # A restrained cross-grain inset, like the top of a plain joined cabinet.
-    for i in range(3, 13):
-        px[i, 7] = OAK[1] + (255,)
-        px[i, 8] = OAK[4] + (255,)
-        px[7, i] = OAK[1] + (255,)
-        px[8, i] = OAK[4] + (255,)
-    for x, y in ((3, 3), (12, 3), (3, 12), (12, 12)):
-        px[x, y] = OAK[5] + (255,)
-    return image
-
-
-def storage_front():
-    image = wood(16, 16, OAK, "storage-front", seam_every=4)
-    frame(image, OAK)
-    px = image.load()
-    # Chest-like horizontal division between lid and cupboard body.
-    for x in range(2, 14):
-        px[x, 6] = OAK[0] + (255,)
-        px[x, 7] = OAK[4] + (255,)
-    # Small iron latch: enough metal to read as hardware, not a glowing technological core.
-    for y in range(5, 10):
-        for x in range(7, 10):
-            px[x, y] = IRON[1] + (255,)
-    px[7, 5] = IRON[4] + (255,)
-    px[8, 5] = IRON[3] + (255,)
-    px[8, 6] = IRON[4] + (255,)
-    px[8, 7] = IRON[2] + (255,)
-    px[8, 8] = IRON[0] + (255,)
-    px[7, 9] = IRON[0] + (255,)
-    px[9, 9] = IRON[0] + (255,)
-    px[9, 5] = IRON[0] + (255,)
-    return image
-
-
-def storage_side():
-    image = wood(16, 16, OAK, "storage-side", seam_every=4)
-    frame(image, OAK)
-    px = image.load()
-    # Subtle vertical corner posts over horizontal planks.
-    for y in range(2, 14):
-        px[2, y] = OAK[4] + (255,)
-        px[3, y] = OAK[2] + (255,)
-        px[12, y] = OAK[2] + (255,)
-        px[13, y] = OAK[1] + (255,)
-    return image
-
-
-def extender_texture():
-    image = wood(16, 16, SPRUCE, "extender", seam_every=4)
-    frame(image, SPRUCE)
-    px = image.load()
-    # Four plain wooden pegs and a dark joiner's cross mark the crate as an extension piece.
-    for x, y in ((3, 3), (12, 3), (3, 12), (12, 12)):
-        px[x, y] = SPRUCE[0] + (255,)
-        px[x + (1 if x < 8 else -1), y] = SPRUCE[4] + (255,)
-        px[x, y + (1 if y < 8 else -1)] = SPRUCE[2] + (255,)
-    for i in range(6, 10):
-        px[i, 8] = SPRUCE[1] + (255,)
-        px[8, i] = SPRUCE[1] + (255,)
-    px[8, 8] = SPRUCE[4] + (255,)
-    return image
-
-
-def io_front():
-    image = wood(16, 16, OAK, "io-front", seam_every=4)
-    frame(image, OAK)
-    px = image.load()
-    # Recessed oak mounting panel behind a small square iron port.
-    for x, y in ((3, 3), (12, 3), (3, 12), (12, 12)):
-        px[x, y] = OAK[1] + (255,)
-        px[x + 1, y] = OAK[4] + (255,)
-    for y in range(4, 12):
-        for x in range(4, 12):
-            px[x, y] = IRON[2] + (255,)
-    for x in range(4, 12):
-        px[x, 4] = IRON[3] + (255,)
-        px[x, 11] = IRON[0] + (255,)
-    for y in range(4, 12):
-        px[4, y] = IRON[3] + (255,)
-        px[11, y] = IRON[0] + (255,)
-    # Dark square opening with a warm rim inside; reads as a plain item chute.
-    for y in range(6, 10):
-        for x in range(6, 10):
-            px[x, y] = IRON[0] + (255,)
-    px[6, 6] = OAK[5] + (255,)
-    px[7, 6] = OAK[3] + (255,)
-    px[6, 7] = OAK[3] + (255,)
-    px[7, 7] = OAK[1] + (255,)
-    px[8, 8] = IRON[1] + (255,)
-    px[9, 9] = IRON[1] + (255,)
-    return image
-
-
-def io_side():
-    image = wood(16, 16, OAK, "io-side", seam_every=4)
-    frame(image, OAK)
-    px = image.load()
-    # Restrained iron banding at the back/top edge of the wooden housing.
-    for x in range(2, 14):
-        px[x, 2] = IRON[2] + (255,)
-        px[x, 3] = IRON[1] + (255,)
-    for x in range(3, 15, 4):
-        px[x, 2] = IRON[4] + (255,)
-        px[x, 4] = IRON[0] + (255,)
-    return image
-
-
 def main():
-    save(oak_top(), "storage_block_top.png")
-    save(oak_top(), "storage_block_bottom.png")
-    save(storage_front(), "storage_block_front.png")
+    # The main block has a distinct crafted top; its four sides and underside share the
+    # vortex. Extender and I/O each map this single texture to all six faces.
+    save(storage_top(), "storage_block_top.png")
     save(storage_side(), "storage_block_side.png")
-    save(extender_texture(), "extender_block.png")
-    save(oak_top(), "io_block_top.png")
-    save(oak_top(), "io_block_bottom.png")
-    save(io_front(), "io_block_front.png")
-    save(io_side(), "io_block_side.png")
+    save(extender(), "extender_block.png")
+    save(io_port(), "io_block.png")
 
 
 if __name__ == "__main__":

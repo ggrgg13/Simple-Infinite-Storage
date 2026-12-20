@@ -1,9 +1,11 @@
 {
-  "parent": "minecraft:block/orientable_with_bottom",
+  "parent": "minecraft:block/cube",
   "textures": {
-    "bottom": "simple_infinite_storage:block/storage_block_bottom",
-    "front": "simple_infinite_storage:block/storage_block_front",
-    "side": "simple_infinite_storage:block/storage_block_side",
-    "top": "simple_infinite_storage:block/storage_block_top"
+    "down": "simple_infinite_storage:block/storage_block_side",
+    "east": "simple_infinite_storage:block/storage_block_side",
+    "north": "simple_infinite_storage:block/storage_block_side",
+    "south": "simple_infinite_storage:block/storage_block_side",
+    "up": "simple_infinite_storage:block/storage_block_top",
+    "west": "simple_infinite_storage:block/storage_block_side"
   }
 }
