@@ -325,9 +325,10 @@ the survival copy route.
 ### Terminal
 
 The menu is a window, not a mirror. The terminal is a genuine vanilla `AbstractContainerMenu`
-and `AbstractContainerScreen` (ADR-026): 45 virtual storage rows plus the player's ordinary
-inventory slots. Opening, paging, searching and sorting use a bounded page; the client renders
-only that page and never receives the full type list. Sorting and filtering run server-side.
+and `AbstractContainerScreen` (ADR-026/027): 63 visible virtual storage rows, a real 3×3
+crafting grid with vanilla result slot, and the player's ordinary inventory slots. Searching,
+sorting and the scrollbar request a bounded window by first row; the client renders only that
+fixed window and never receives the full type list. Sorting and filtering run server-side.
 Amounts travel as 64-bit values and are drawn as compact labels on item icons. Row-to-key
 click routing is committed only after the client acknowledges the displayed page, so a click
 already in flight is handled against the page the player actually saw.
@@ -364,16 +365,11 @@ a separate matter; our own distance rule is removed.
 
 ### Crafting
 
-First version (accepted, Q-05): a **ghost crafting grid** in the terminal. Ingredient slots
-hold references to types, not real stacks, so items stay in the engine until the craft happens.
-The server resolves recipes from its recipe manager (vanilla and mod/datapack crafting recipes),
-shows the result and how many times it can be crafted from stored amounts, and on "take result"
-atomically consumes ingredients and produces the result plus container remainders (empty
-bucket, bottle, modded leftover). Shift-crafting repeats in bounded, cancellable batches with
-progress so a huge request cannot freeze a tick. Not a real-item grid, not pattern
-auto-crafting. Recipes needing a real catalyst in the grid cannot be ghost-crafted and are
-reported honestly. Recipe lookup must be indexed/cached so modpack-sized recipe tables do not
-lag each keystroke.
+ADR-027 replaces ADR-012's ghost grid with a real vanilla crafting matrix in the menu. Items
+on the server-side grid are real stacks taken from storage/player inventory; vanilla recipe
+matching computes the result and handles remainders and shift-crafts. Grid contents are
+session-only; `C` or closing returns them to storage, with player-inventory/drop fallback.
+There is no ghost preview, pattern autocrafting or background crafting batch in this version.
 
 ## Automation: the I/O block (accepted behaviour, second review)
 

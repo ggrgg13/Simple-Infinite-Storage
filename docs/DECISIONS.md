@@ -758,3 +758,42 @@ asked for vanilla-style original art).
 container hooks are in place and the vanilla menu path is live-verified; a native NeoForge
 slot-interaction mod has not yet been run against the terminal. Block textures and final art
 direction are still for maintainer discussion; this ADR fixes the UI foundation only.
+
+---
+
+## ADR-027 · Real crafting grid and compact scrolling terminal supersede ghost crafting
+
+**Status:** Accepted (maintainer direction, 2026-12). Supersedes ADR-012 and amends ADR-026's
+paging/compact-layout details.
+
+**Decision.** Drop the ghost crafting grid. The terminal menu now owns a real vanilla 3×3
+`TransientCraftingContainer`, a vanilla `ResultSlot` and the ordinary recipe-manager result
+refresh. Items taken from storage or player inventory are real stacks on the cursor and in the
+grid; placement, splitting, dragging, result pickup, remainders and shift-crafting use stock
+container logic. Shift-clicking the result crafts repeatedly into the player inventory;
+shift-clicking grid stacks returns them to the player inventory; shift-clicking player stacks
+deposits to storage. A compact rail button `C` clears the real grid back to storage. Closing
+returns grid items to storage first, then player inventory, then drop; items are never voided.
+
+The screen is compact and caption-free: no Storage Terminal title, Crafting, Inventory or
+ghost hint labels. Search is left-aligned at the top of a narrower 214×286 body; the storage
+viewport shows 63 rows (nine columns by seven) and renders only those fixed rows. Navigation is
+a proportional draggable scrollbar beside the grid plus mouse-wheel scrolling over the grid;
+the server returns a clamped window starting at the requested row. The real 3×3 crafting grid
+occupies the middle rows aligned with the storage grid's left edge, with its result to the
+right. The player inventory keeps its unchanged nine-column, three-row-plus-hotbar structure.
+
+The approved art direction is implemented: original plain oak cabinetry for the main storage
+block with a horizontal front (iron latch), a plain spruce joiner's crate for Extender, and a
+wooden I/O housing with a small iron port and horizontal front. The I/O settings editor uses
+the same vanilla grey container palette and sharp background as the terminal, with a compact
+non-overlapping form layout.
+
+**Why.** The maintainer identified ghost-slot interactions as incompatible with vanilla and
+AE2 crafting expectations, and asked for denser original vanilla-style UI with bounded
+rendering and a scrollbar instead of pages.
+
+**Verification.** Automated: real menu click tests cover pickup→place→result, cake bucket
+remainders, repeated shift-craft, grid shift-return, and close fallback; geometry tests cover
+the compact layout, fixed 63-row viewport, scrollbar thumb/drag math and wheel clamping.
+Live in-game layout/crafting hand-testing is intentionally left primarily to the maintainer.

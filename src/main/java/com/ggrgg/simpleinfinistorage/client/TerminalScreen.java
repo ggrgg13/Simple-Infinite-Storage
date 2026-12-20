@@ -10,12 +10,12 @@ import com.ggrgg.simpleinfinistorage.runtime.terminal.TerminalLayout;
 import com.ggrgg.simpleinfinistorage.runtime.terminal.TerminalMenu;
 import com.ggrgg.simpleinfinistorage.storage.StorageEngine;
 
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
-import net.minecraft.client.gui.Font;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
@@ -26,18 +26,16 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * Vanilla container screen for the storage terminal. It extends {@link AbstractContainerScreen}
- * so ordinary slot clicks, dragging, number keys, drops and third-party slot interaction mods
- * keep working, and so the world is dimmed without the menu-blur effect used by plain screens.
- * Storage rows render their 64-bit amount as a compact label on the item itself, in the style of
- * AE2's terminal, never as an extra tooltip line. All drawing uses original vanilla-palette art.
+ * Compact original terminal screen on a real vanilla container menu. The window has no static
+ * captions: search sits at the top-left, the storage viewport renders a fixed seven-row window
+ * (never the full stored list), a vertical scrollbar and wheel move that window, the crafting
+ * grid and result are ordinary slots, and the player inventory keeps its vanilla layout.
+ * Amounts are compact labels on stored item icons; the world is dimmed without menu blur.
  */
 public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> {
     private static final ResourceLocation BACKGROUND = ResourceLocation.fromNamespaceAndPath(
             SimpleInfiniteStorage.MODID, "textures/gui/terminal.png");
-    private static final int TITLE_COLOR = 0x404040;
     private static final int ERROR_COLOR = 0xAA0000;
-    private static final int SUCCESS_COLOR = 0x006000;
 
     private final long sessionId;
     private TerminalLayout layout;
@@ -45,14 +43,12 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
     private Button sortNameButton;
     private Button sortAmountButton;
     private Button sortItemIdButton;
-    private Button previousPageButton;
-    private Button nextPageButton;
-    private Button clearButton;
+    private Button clearCraftButton;
 
     private int state = StorageEngine.State.LOADING.ordinal();
     private final List<TerminalPayloads.Row> rows = new ArrayList<>();
-    private int page;
-    private int totalPages = 1;
+    private int firstRow;
+    private int requestedFirstRow;
     private int totalMatched;
     private int requestCounter;
     private int lastAcceptedRequest = -1;
@@ -64,23 +60,14 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
     private String notice = "";
     private String noticeKey = "";
     private int noticeTicks;
-    private ItemStack previewResult = ItemStack.EMPTY;
-    private String previewStatus = "empty";
-    private long craftable;
-    private long lastPreviewStamp = -1L;
-    private long activeCrafted;
-    private long activeRemaining;
-    private boolean batchRunning;
-    private final ItemStack[] ghostStacks = new ItemStack[9];
+    private boolean draggingScrollbar;
+    private double scrollGrabOffset;
 
     public TerminalScreen(TerminalMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
         this.sessionId = menu.sessionId();
         this.imageWidth = TerminalLayout.WIDTH;
         this.imageHeight = TerminalLayout.HEIGHT;
-        for (int i = 0; i < 9; i++) {
-            ghostStacks[i] = ItemStack.EMPTY;
-        }
     }
 
     @Override
@@ -111,24 +98,17 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
                 button -> chooseSort(1));
         sortItemIdButton = railButton(left, top, 2, Component.literal("#"), "terminal.sort.item_id.tooltip",
                 button -> chooseSort(2));
-        previousPageButton = railButton(left, top, 3, Component.literal("<"), "terminal.page.previous",
-                button -> requestPage(page - 1));
-        nextPageButton = railButton(left, top, 4, Component.literal(">"), "terminal.page.next",
-                button -> requestPage(page + 1));
-        clearButton = Button.builder(Component.translatable("terminal.clear_grid"), button -> {
-            for (int i = 0; i < 9; i++) {
-                ghostStacks[i] = ItemStack.EMPTY;
-            }
-            PacketDistributor.sendToServer(new TerminalPayloads.Ghost(sessionId, -2, -1L));
-            batchRunning = false;
-        }).bounds(left + TerminalLayout.CLEAR_BUTTON_X, top + TerminalLayout.CLEAR_BUTTON_Y,
-                TerminalLayout.CLEAR_BUTTON_WIDTH, 20).build();
-        addRenderableWidget(clearButton);
+        clearCraftButton = railButton(left, top, 3, Component.literal("C"), "terminal.clear_grid",
+                button -> {
+                    if (minecraft != null && minecraft.gameMode != null) {
+                        minecraft.gameMode.handleInventoryButtonClick(menu.containerId,
+                                TerminalMenu.BUTTON_CLEAR_CRAFTING);
+                    }
+                });
 
         updateSortButtons();
-        updatePageButtons();
         setInitialFocus(searchBox);
-        sendQuery(0);
+        sendQuery(firstRow);
     }
 
     private Button railButton(int left, int top, int railSlot, Component label, String tooltipKey,
@@ -149,6 +129,7 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
             ascending = true;
         }
         updateSortButtons();
+        requestedFirstRow = 0;
         sendQuery(0);
     }
 
@@ -168,26 +149,20 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
         return Component.literal(base + (ascending ? " ↑" : " ↓"));
     }
 
-    private void updatePageButtons() {
-        if (previousPageButton != null) {
-            previousPageButton.active = page > 0;
-        }
-        if (nextPageButton != null) {
-            nextPageButton.active = page + 1 < totalPages;
-        }
-    }
-
-    private void requestPage(int requestedPage) {
-        if (requestedPage < 0 || requestedPage >= totalPages || requestedPage == page) {
-            return;
-        }
-        sendQuery(requestedPage);
-    }
-
-    private void sendQuery(int requestedPage) {
+    private void sendQuery(int firstRowToSend) {
         requestCounter++;
         PacketDistributor.sendToServer(new TerminalPayloads.Query(sessionId, requestCounter, searchText, sortMode,
-                ascending, Math.max(0, requestedPage)));
+                ascending, Math.max(0, firstRowToSend)));
+    }
+
+    /** Scroll request goes through the server-clamped window offset; nothing is rendered early. */
+    private void scrollTo(int targetFirstRow) {
+        int clamped = Math.max(0, Math.min(TerminalLayout.maxFirstRow(totalMatched), targetFirstRow));
+        if (clamped == requestedFirstRow) {
+            return;
+        }
+        requestedFirstRow = clamped;
+        sendQuery(clamped);
     }
 
     @Override
@@ -203,6 +178,7 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
         if (searchDebounce > 0) {
             searchDebounce--;
             if (searchDebounce == 0) {
+                requestedFirstRow = 0;
                 sendQuery(0);
             }
         }
@@ -210,7 +186,7 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
             pollTicks++;
             if (pollTicks >= 10) {
                 pollTicks = 0;
-                sendQuery(page);
+                sendQuery(requestedFirstRow);
             }
         }
     }
@@ -223,42 +199,15 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
         state = payload.state();
         rows.clear();
         rows.addAll(payload.rows());
-        page = payload.page();
-        totalPages = Math.max(1, payload.totalPages());
+        firstRow = payload.firstRow();
+        requestedFirstRow = firstRow;
         totalMatched = payload.totalMatched();
         menu.applyRows(rows);
         // Confirm what is actually on screen; the server commits slot routing on this ack.
         PacketDistributor.sendToServer(new TerminalPayloads.PageAck(sessionId, payload.requestId()));
-        updatePageButtons();
         if (state == StorageEngine.State.READY.ordinal() && "terminal.loading".equals(noticeKey)) {
             noticeKey = "";
             notice = "";
-        }
-    }
-
-    public void acceptPreview(TerminalPayloads.Preview payload) {
-        if (payload.sessionId() != sessionId || payload.stamp() < lastPreviewStamp) {
-            return;
-        }
-        lastPreviewStamp = payload.stamp();
-        previewStatus = payload.status();
-        previewResult = payload.result().copy();
-        craftable = payload.craftable();
-        for (int i = 0; i < 9; i++) {
-            ItemStack stack = i < payload.ghost().size() ? payload.ghost().get(i) : ItemStack.EMPTY;
-            ghostStacks[i] = stack.isEmpty() ? ItemStack.EMPTY : stack.copyWithCount(1);
-        }
-    }
-
-    public void acceptProgress(TerminalPayloads.Progress payload) {
-        if (payload.sessionId() != sessionId) {
-            return;
-        }
-        activeCrafted = payload.crafted();
-        activeRemaining = payload.remaining();
-        batchRunning = !payload.done();
-        if (payload.done() && !"done".equals(payload.reason())) {
-            setNotice("craft.progress." + payload.reason());
         }
     }
 
@@ -266,13 +215,34 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
         if (payload.sessionId() != sessionId) {
             return;
         }
-        setNotice(payload.translationKey());
+        noticeKey = payload.translationKey();
+        notice = Component.translatable(noticeKey).getString();
+        noticeTicks = 120;
     }
 
-    private void setNotice(String key) {
-        noticeKey = key;
-        notice = Component.translatable(key).getString();
-        noticeTicks = 120;
+    private boolean overStorageArea(double mouseX, double mouseY) {
+        int x = layout.left();
+        int y = layout.top();
+        double relX = mouseX - x;
+        double relY = mouseY - y;
+        return relX >= TerminalLayout.STORAGE_ORIGIN_X - 2
+                && relX < TerminalLayout.BODY_X + TerminalLayout.BODY_WIDTH
+                && relY >= TerminalLayout.STORAGE_ORIGIN_Y - 2
+                && relY < TerminalLayout.STORAGE_ORIGIN_Y + TerminalLayout.STORAGE_ROWS * TerminalLayout.CELL + 1;
+    }
+
+    private boolean overScrollbar(double mouseX, double mouseY) {
+        double relX = mouseX - layout.left();
+        double relY = mouseY - layout.top();
+        return relX >= TerminalLayout.SCROLLBAR_X - 2
+                && relX < TerminalLayout.SCROLLBAR_X + TerminalLayout.SCROLLBAR_WIDTH + 2
+                && relY >= TerminalLayout.SCROLLBAR_Y - 2
+                && relY < TerminalLayout.SCROLLBAR_Y + TerminalLayout.SCROLLBAR_HEIGHT + 2;
+    }
+
+    private void dragScrollbarTo(double mouseY) {
+        double thumbTop = mouseY - layout.top() - scrollGrabOffset;
+        scrollTo(TerminalLayout.firstRowForThumbY(totalMatched, thumbTop));
     }
 
     @Override
@@ -286,71 +256,53 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
                 searchBox.setValue("");
             }
         }
-        TerminalLayout.Hit hit = layout.hit(mouseX, mouseY);
-        if (hit != null && hit.kind() == TerminalLayout.Kind.CRAFT
-                && mouseX >= hit.x() && mouseY >= hit.y()) {
-            ghostStacks[hit.index()] = ItemStack.EMPTY;
-            PacketDistributor.sendToServer(new TerminalPayloads.Ghost(sessionId, hit.index(), -1L));
-            return true;
-        }
-        if (hit != null && hit.kind() == TerminalLayout.Kind.RESULT) {
-            handleResultClick(button);
-            return true;
-        }
-        // Middle-click (or the player's pick key) adds a stored type to the ghost grid. Vanilla
-        // only sends CLONE in creative mode, so this survival-capable shortcut is handled here.
-        if (minecraft != null && minecraft.options.keyPickItem.matchesMouse(button)
-                && menu.getCarried().isEmpty() && hit != null && hit.kind() == TerminalLayout.Kind.STORAGE
-                && hit.index() < rows.size()) {
-            TerminalPayloads.Row row = rows.get(hit.index());
-            if (row.known()) {
-                int free = -1;
-                for (int i = 0; i < 9; i++) {
-                    if (ghostStacks[i].isEmpty()) {
-                        free = i;
-                        break;
-                    }
-                }
-                if (free < 0) {
-                    setNotice("terminal.grid_full");
+        if (button == 0 && overScrollbar(mouseX, mouseY)) {
+            if (TerminalLayout.maxFirstRow(totalMatched) > 0) {
+                int thumbHeight = TerminalLayout.scrollThumbHeight(totalMatched);
+                int thumbTop = layout.top() + TerminalLayout.scrollThumbY(totalMatched, requestedFirstRow);
+                draggingScrollbar = true;
+                if (mouseY >= thumbTop && mouseY < thumbTop + thumbHeight) {
+                    scrollGrabOffset = mouseY - thumbTop;
                 } else {
-                    ghostStacks[free] = row.stack().copyWithCount(1);
-                    PacketDistributor.sendToServer(new TerminalPayloads.Ghost(sessionId, free, row.keyId()));
+                    scrollGrabOffset = thumbHeight / 2.0;
+                    dragScrollbarTo(mouseY);
                 }
-            } else {
-                setNotice("terminal.opaque_type");
             }
             return true;
         }
         return super.mouseClicked(mouseX, mouseY, button);
     }
 
-    private void handleResultClick(int button) {
-        if (button == 0) {
-            if (hasShiftDown()) {
-                PacketDistributor.sendToServer(new TerminalPayloads.Craft(sessionId, 1, Long.MAX_VALUE));
-            } else {
-                PacketDistributor.sendToServer(new TerminalPayloads.Craft(sessionId, 0, 1L));
-            }
-        } else if (button == 1) {
-            PacketDistributor.sendToServer(new TerminalPayloads.Craft(sessionId, 2, 0L));
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (draggingScrollbar && button == 0) {
+            dragScrollbarTo(mouseY);
+            return true;
         }
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (draggingScrollbar && button == 0) {
+            draggingScrollbar = false;
+            dragScrollbarTo(mouseY);
+            return true;
+        }
+        return super.mouseReleased(mouseX, mouseY, button);
     }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (layout != null && scrollY != 0.0D) {
-            double relativeX = mouseX - layout.left();
-            double relativeY = mouseY - layout.top();
-            boolean overStorage = relativeX >= TerminalLayout.STORAGE_ORIGIN_X - 2
-                    && relativeX < TerminalLayout.STORAGE_ORIGIN_X + TerminalLayout.STORAGE_COLS * TerminalLayout.CELL + 1
-                    && relativeY >= TerminalLayout.STORAGE_ORIGIN_Y - 2
-                    && relativeY < TerminalLayout.STORAGE_ORIGIN_Y + TerminalLayout.STORAGE_ROWS * TerminalLayout.CELL + 1;
-            if (overStorage) {
-                requestPage(page + (scrollY < 0.0D ? 1 : -1));
-                return true;
+        if (layout != null && scrollY != 0.0D && (overStorageArea(mouseX, mouseY) || overScrollbar(mouseX, mouseY))) {
+            int direction = scrollY < 0.0D ? 1 : -1;
+            int target = TerminalLayout.scrolledFirstRow(totalMatched, requestedFirstRow, direction);
+            if (target != requestedFirstRow) {
+                scrollTo(target);
             }
+            return true;
         }
+        // Wheel over the player inventory still belongs to vanilla/third-party slot mods.
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
@@ -378,6 +330,23 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
     protected void renderBg(GuiGraphics gui, float partialTick, int mouseX, int mouseY) {
         gui.blit(BACKGROUND, leftPos, topPos, 0, 0.0F, 0.0F, TerminalLayout.WIDTH, TerminalLayout.HEIGHT,
                 TerminalLayout.WIDTH, TerminalLayout.HEIGHT);
+        renderScrollbar(gui, mouseX, mouseY);
+    }
+
+    /** Vanilla-grey recessed track with a draggable beveled thumb; only its position changes. */
+    private void renderScrollbar(GuiGraphics gui, int mouseX, int mouseY) {
+        int x = layout.left() + TerminalLayout.SCROLLBAR_X;
+        int y = layout.top() + TerminalLayout.SCROLLBAR_Y;
+        int width = TerminalLayout.SCROLLBAR_WIDTH;
+        int height = TerminalLayout.SCROLLBAR_HEIGHT;
+        gui.fill(x - 1, y - 1, x + width + 1, y + height + 1, 0xFF373737);
+        gui.fill(x, y, x + width, y + height, 0xFF8B8B8B);
+        int thumbHeight = TerminalLayout.scrollThumbHeight(totalMatched);
+        int thumbY = layout.top() + TerminalLayout.scrollThumbY(totalMatched, requestedFirstRow);
+        boolean active = draggingScrollbar || overScrollbar(mouseX, mouseY);
+        gui.fill(x, thumbY, x + width, thumbY + thumbHeight, 0xFF373737);
+        gui.fill(x + 1, thumbY + 1, x + width - 1, thumbY + thumbHeight - 1, active ? 0xFFDEDEDE : 0xFFC6C6C6);
+        gui.fill(x + 1, thumbY + 1, x + width - 2, thumbY + 2, 0xFFFFFFFF);
     }
 
     @Override
@@ -395,13 +364,11 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
             }
             return;
         }
+        // Crafting grid/result and player inventory use stock item and stack-count rendering.
         super.renderSlot(gui, slot);
     }
 
-    /**
-     * Amount labels live on the item icon, right-aligned in the bottom-right corner like AE2's
-     * StackSizeRenderer (but written independently). White with vanilla's drop shadow.
-     */
+    /** Amount labels are compact, right-aligned on the icon with vanilla's drop shadow. */
     private void drawStoredAmount(GuiGraphics gui, long amount, int itemX, int itemY) {
         String text = AmountFormat.compact(amount);
         final float scale = 2.0F / 3.0F;
@@ -415,67 +382,33 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
 
     @Override
     protected void renderLabels(GuiGraphics gui, int mouseX, int mouseY) {
-        // Ghost crafting cells and the preview result are not vanilla slots, so draw their items
-        // here, after the menu slots and before the carried stack.
-        for (int i = 0; i < 9; i++) {
-            if (!ghostStacks[i].isEmpty()) {
-                gui.renderItem(ghostStacks[i], TerminalLayout.CRAFT_ORIGIN_X + (i % 3) * TerminalLayout.CELL,
-                        TerminalLayout.CRAFT_ORIGIN_Y + (i / 3) * TerminalLayout.CELL);
-            }
-        }
-        if (!previewResult.isEmpty()) {
-            gui.renderItem(previewResult, TerminalLayout.RESULT_ORIGIN_X, TerminalLayout.RESULT_ORIGIN_Y);
-            gui.renderItemDecorations(font, previewResult, TerminalLayout.RESULT_ORIGIN_X,
-                    TerminalLayout.RESULT_ORIGIN_Y);
-        }
-
-        gui.drawString(font, title, TerminalLayout.TITLE_X, TerminalLayout.TITLE_Y, TITLE_COLOR, false);
-        gui.drawString(font, Component.translatable("terminal.crafting"), TerminalLayout.LABEL_X,
-                TerminalLayout.CRAFT_LABEL_Y, TITLE_COLOR, false);
-        gui.drawString(font, Component.translatable("terminal.inventory"), TerminalLayout.INVENTORY_LABEL_X,
-                TerminalLayout.INVENTORY_LABEL_Y, TITLE_COLOR, false);
-        gui.drawString(font, Component.translatable("terminal.page", Integer.toString(page + 1),
-                Integer.toString(totalPages)), TerminalLayout.PAGE_LABEL_X, TerminalLayout.PAGE_LABEL_Y,
-                TITLE_COLOR, false);
-
-        String statusLine;
-        int statusColor = TITLE_COLOR;
+        // Intentionally no static title, section captions, inventory label or ghost-grid hint.
         if (!notice.isEmpty()) {
-            statusLine = notice;
-            statusColor = ERROR_COLOR;
-        } else if (batchRunning) {
-            statusLine = Component.translatable("terminal.batch_progress", Long.toString(activeCrafted),
-                    Long.toString(activeRemaining)).getString();
-            statusColor = SUCCESS_COLOR;
-        } else if ("ok".equals(previewStatus)) {
-            statusLine = Component.translatable("terminal.craftable", Long.toString(craftable)).getString();
-            statusColor = craftable > 0L ? SUCCESS_COLOR : ERROR_COLOR;
-        } else {
-            String key = "craft.status." + previewStatus;
-            Component translated = Component.translatable(key);
-            String rendered = translated.getString();
-            statusLine = rendered.equals(key) ? previewStatus : rendered;
-            statusColor = "empty".equals(previewStatus) || "loading".equals(previewStatus) ? TITLE_COLOR : ERROR_COLOR;
-        }
-        if (!statusLine.isEmpty()) {
-            gui.drawWordWrap(font, Component.literal(statusLine), TerminalLayout.STATUS_X, TerminalLayout.STATUS_Y,
-                    TerminalLayout.STATUS_WIDTH, statusColor);
+            int maxWidth = TerminalLayout.NOTICE_MAX_WIDTH;
+            int lineCount = Math.max(1, font.split(Component.literal(notice), maxWidth - 12).size());
+            int boxHeight = lineCount * font.lineHeight + 8;
+            int boxX = TerminalLayout.BODY_X + (TerminalLayout.BODY_WIDTH - maxWidth) / 2;
+            int gridTop = TerminalLayout.STORAGE_ORIGIN_Y - 1;
+            int gridHeight = TerminalLayout.STORAGE_ROWS * TerminalLayout.CELL;
+            int boxY = gridTop + (gridHeight - boxHeight) / 2;
+            gui.fill(boxX - 1, boxY - 1, boxX + maxWidth + 1, boxY + boxHeight + 1, 0xFF000000);
+            gui.fill(boxX, boxY, boxX + maxWidth, boxY + boxHeight, 0xE0201A10);
+            gui.drawWordWrap(font, Component.literal(notice), boxX + 6, boxY + 4, maxWidth - 12, 0xFFFFD080);
         }
 
         if (state != StorageEngine.State.READY.ordinal()) {
-            int storageLeft = TerminalLayout.STORAGE_ORIGIN_X - 1;
-            int storageTop = TerminalLayout.STORAGE_ORIGIN_Y - 1;
-            int storageWidth = TerminalLayout.STORAGE_COLS * TerminalLayout.CELL;
-            int storageHeight = TerminalLayout.STORAGE_ROWS * TerminalLayout.CELL;
+            int gridLeft = TerminalLayout.STORAGE_ORIGIN_X - 1;
+            int gridTop = TerminalLayout.STORAGE_ORIGIN_Y - 1;
+            int gridWidth = TerminalLayout.STORAGE_COLS * TerminalLayout.CELL;
+            int gridHeight = TerminalLayout.STORAGE_ROWS * TerminalLayout.CELL;
             String key = switch (state) {
                 case 2 -> "terminal.state.unavailable";
                 case 3 -> "terminal.state.missing";
                 default -> "terminal.state.loading";
             };
             Component message = Component.translatable(key);
-            gui.fill(storageLeft, storageTop, storageLeft + storageWidth, storageTop + storageHeight, 0xB0C6C6C6);
-            gui.drawWordWrap(font, message, storageLeft + 8, storageTop + storageHeight / 2 - 5, storageWidth - 16,
-                    ERROR_COLOR);
+            gui.fill(gridLeft, gridTop, gridLeft + gridWidth, gridTop + gridHeight, 0xD0C6C6C6);
+            gui.drawWordWrap(font, message, gridLeft + 8, gridTop + gridHeight / 2 - 5, gridWidth - 16, ERROR_COLOR);
         }
     }
 
@@ -490,23 +423,9 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
                 return;
             }
         }
+        // Stored icons never add an "exact amount" line; quantity stays on the icon. Real
+        // crafting, result and player slots get vanilla item tooltips here.
         super.renderTooltip(gui, mouseX, mouseY);
-
-        // Stored items never add an "exact amount" tooltip line; their amount is on the icon.
-        // Ghost crafting cells and the preview result are not vanilla slots, so show their normal
-        // item tooltips here when nothing is held on the cursor.
-        if (layout == null || !menu.getCarried().isEmpty()) {
-            return;
-        }
-        TerminalLayout.Hit hit = layout.hit(mouseX, mouseY);
-        if (hit == null) {
-            return;
-        }
-        if (hit.kind() == TerminalLayout.Kind.CRAFT && !ghostStacks[hit.index()].isEmpty()) {
-            gui.renderTooltip(font, ghostStacks[hit.index()], mouseX, mouseY);
-        } else if (hit.kind() == TerminalLayout.Kind.RESULT && !previewResult.isEmpty()) {
-            gui.renderTooltip(font, previewResult, mouseX, mouseY);
-        }
     }
 
     @Override
@@ -515,9 +434,8 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
     }
 
     /**
-     * Vanilla's EditBox hides its hint as soon as it is focused. The terminal focuses search on
-     * open like a storage terminal should, so keep the placeholder visible over the empty field
-     * while the caret stays at the left edge.
+     * Vanilla's EditBox hides its hint as soon as it is focused. Keep the placeholder visible on
+     * the empty focused field while the caret stays at the left edge.
      */
     private static final class HintedEditBox extends EditBox {
         private final Component emptyHint;

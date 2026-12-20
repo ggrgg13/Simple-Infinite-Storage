@@ -14,10 +14,6 @@ public final class ModNetwork {
         PayloadRegistrar registrar = event.registrar("1");
         registrar.playToClient(TerminalPayloads.Page.TYPE, TerminalPayloads.Page.CODEC,
                 (payload, context) -> context.enqueueWork(() -> ClientPayloadHandlers.onPage(payload)));
-        registrar.playToClient(TerminalPayloads.Preview.TYPE, TerminalPayloads.Preview.CODEC,
-                (payload, context) -> context.enqueueWork(() -> ClientPayloadHandlers.onPreview(payload)));
-        registrar.playToClient(TerminalPayloads.Progress.TYPE, TerminalPayloads.Progress.CODEC,
-                (payload, context) -> context.enqueueWork(() -> ClientPayloadHandlers.onProgress(payload)));
         registrar.playToClient(TerminalPayloads.Notice.TYPE, TerminalPayloads.Notice.CODEC,
                 (payload, context) -> context.enqueueWork(() -> ClientPayloadHandlers.onNotice(payload)));
         registrar.playToClient(IoPayloads.Open.TYPE, IoPayloads.Open.CODEC,
@@ -37,20 +33,6 @@ public final class ModNetwork {
                     StorageService service = StorageService.current();
                     if (service != null && service.available()) {
                         service.terminal().handlePageAck(player, payload);
-                    }
-                }, context.player())));
-        registrar.playToServer(TerminalPayloads.Ghost.TYPE, TerminalPayloads.Ghost.CODEC,
-                (payload, context) -> context.enqueueWork(() -> withService(player -> {
-                    StorageService service = StorageService.current();
-                    if (service != null && service.available()) {
-                        service.terminal().handleGhost(player, payload);
-                    }
-                }, context.player())));
-        registrar.playToServer(TerminalPayloads.Craft.TYPE, TerminalPayloads.Craft.CODEC,
-                (payload, context) -> context.enqueueWork(() -> withService(player -> {
-                    StorageService service = StorageService.current();
-                    if (service != null && service.available()) {
-                        service.terminal().handleCraft(player, payload);
                     }
                 }, context.player())));
         registrar.playToServer(IoPayloads.Save.TYPE, IoPayloads.Save.CODEC,

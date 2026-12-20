@@ -1,7 +1,19 @@
 {
   "variants": {
-    "": {
+    "facing=east": {
+      "model": "simple_infinite_storage:block/storage_block",
+      "y": 90
+    },
+    "facing=north": {
       "model": "simple_infinite_storage:block/storage_block"
+    },
+    "facing=south": {
+      "model": "simple_infinite_storage:block/storage_block",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "simple_infinite_storage:block/storage_block",
+      "y": 270
     }
   }
 }

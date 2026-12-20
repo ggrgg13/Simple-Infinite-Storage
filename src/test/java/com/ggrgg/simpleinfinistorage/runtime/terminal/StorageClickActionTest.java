@@ -36,8 +36,8 @@ class StorageClickActionTest {
     }
 
     @Test
-    void pickItemAddsToOurGhostGrid() {
-        assertEquals(StorageClickAction.ADD_GHOST,
+    void pickItemDuplicatesStoredTypeInCreative() {
+        assertEquals(StorageClickAction.CREATIVE_DUPLICATE,
                 StorageClickAction.resolve(ClickType.CLONE, 2, true));
     }
 

@@ -15,18 +15,6 @@ public final class ClientPayloadHandlers {
         }
     }
 
-    public static void onPreview(TerminalPayloads.Preview payload) {
-        if (Minecraft.getInstance().screen instanceof TerminalScreen screen) {
-            screen.acceptPreview(payload);
-        }
-    }
-
-    public static void onProgress(TerminalPayloads.Progress payload) {
-        if (Minecraft.getInstance().screen instanceof TerminalScreen screen) {
-            screen.acceptProgress(payload);
-        }
-    }
-
     public static void onNotice(TerminalPayloads.Notice payload) {
         if (Minecraft.getInstance().screen instanceof TerminalScreen screen) {
             screen.acceptNotice(payload);

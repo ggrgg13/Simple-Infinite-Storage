@@ -1,4 +1,4 @@
-"""Draws the original Simple Infinite Storage terminal texture.
+"""Draws the original Simple Infinite Storage GUI textures.
 
 The palette and bevel rules are the standard vanilla container ones: a light grey body,
 white top/left highlights, dark top/left slot walls, grey bottom/right shadows and medium
@@ -14,6 +14,7 @@ from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "src/main/resources/assets/simple_infinite_storage/textures/gui/terminal.png"
+IO_OUT = ROOT / "src/main/resources/assets/simple_infinite_storage/textures/gui/io_settings.png"
 
 TRANSPARENT = (0, 0, 0, 0)
 BG = (198, 198, 198, 255)
@@ -23,9 +24,11 @@ SHADOW = (85, 85, 85, 255)
 DARK = (55, 55, 55, 255)
 BLACK = (0, 0, 0, 255)
 
-W, H = 246, 294
-BODY_X, BODY_W = 24, 222
+W, H = 214, 286
+BODY_X, BODY_W = 24, 190
 CELL = 18
+STORAGE_ROWS = 7
+IO_W, IO_H = 320, 210
 
 
 def slot(draw, item_x, item_y):
@@ -47,6 +50,28 @@ def slot(draw, item_x, item_y):
         draw.point((x + dx, y + 17), fill=WHITE)
 
 
+def draw_container_body(draw, x0, width, height):
+    """Rounded vanilla container body drawn in the standard six-colour GUI palette."""
+    draw.rounded_rectangle((x0, 0, x0 + width - 1, height - 1), radius=2, fill=BG, outline=BLACK, width=1)
+    draw.rectangle((x0 + 2, 1, x0 + width - 4, 3), fill=WHITE)
+    draw.rectangle((x0 + 1, 3, x0 + 3, height - 4), fill=WHITE)
+    draw.rectangle((x0 + 3, height - 3, x0 + width - 3, height - 2), fill=SHADOW)
+    draw.rectangle((x0 + width - 3, 4, x0 + width - 2, height - 3), fill=SHADOW)
+
+
+def generate_io():
+    """Plain light container behind the I/O port editor; widgets are vanilla controls."""
+    image = Image.new("RGBA", (IO_W, IO_H), TRANSPARENT)
+    draw = ImageDraw.Draw(image)
+    draw_container_body(draw, 0, IO_W, IO_H)
+    # A subtle recessed groove separates the action buttons from the read-only limits.
+    draw.line((12, 174, IO_W - 13, 174), fill=SHADOW)
+    draw.line((12, 175, IO_W - 13, 175), fill=WHITE)
+    IO_OUT.parent.mkdir(parents=True, exist_ok=True)
+    image.save(IO_OUT)
+    print(f"wrote {IO_OUT} ({IO_W}x{IO_H})")
+
+
 def main():
     image = Image.new("RGBA", (W, H), TRANSPARENT)
     draw = ImageDraw.Draw(image)
@@ -61,28 +86,20 @@ def main():
     draw.rectangle((BODY_X + 3, H - 3, W - 3, H - 2), fill=SHADOW)
     draw.rectangle((W - 3, 4, W - 2, H - 3), fill=SHADOW)
 
-    # A shallow recessed crafting bay, original composition using only vanilla bevel colours.
-    bay = (BODY_X + 6, 124, W - 6, 197)
-    draw.line((bay[0], bay[1], bay[2], bay[1]), fill=SHADOW)
-    draw.line((bay[0], bay[1], bay[0], bay[3]), fill=SHADOW)
-    draw.line((bay[0], bay[3], bay[2], bay[3]), fill=WHITE)
-    draw.line((bay[2], bay[1], bay[2], bay[3]), fill=WHITE)
-    # Restore the light body inside the bay so only its one-pixel bevel remains visible.
-    draw.rectangle((bay[0] + 1, bay[1] + 1, bay[2] - 1, bay[3] - 1), fill=BG)
-
-    # Storage grid, 9 by 5.
-    for row in range(5):
+    # Compact composition: no captions and no separate crafting bay. The storage grid uses
+    # seven visible rows (63 slots); scrollbar and text are drawn at runtime.
+    for row in range(STORAGE_ROWS):
         for col in range(9):
-            slot(draw, 55 + col * CELL, 31 + row * CELL)
+            slot(draw, 39 + col * CELL, 23 + row * CELL)
 
-    # Crafting 3x3 grid and result cell.
+    # Real vanilla crafting 3x3 grid and result cell, aligned with the storage grid's left edge.
     for row in range(3):
         for col in range(3):
-            slot(draw, 37 + col * CELL, 141 + row * CELL)
-    slot(draw, 121, 159)
+            slot(draw, 39 + col * CELL, 151 + row * CELL)
+    slot(draw, 120, 169)
 
     # Simple right-pointing craft arrow, drawn as original pixels in the slot-interior grey.
-    cx, cy = 94, 167
+    cx, cy = 98, 177
     for dx in range(12):
         for dy in (-1, 0, 1):
             draw.point((cx + dx, cy + dy), fill=FILL)
@@ -90,16 +107,17 @@ def main():
         for dx in range(11, 17 - abs(dy)):
             draw.point((cx + dx, cy + dy), fill=FILL)
 
-    # Player inventory: three main rows, a four-pixel gap and the hotbar.
+    # Player inventory keeps the unchanged nine-column structure: three main rows and hotbar.
     for row in range(3):
         for col in range(9):
-            slot(draw, 55 + col * CELL, 215 + row * CELL)
+            slot(draw, 39 + col * CELL, 209 + row * CELL)
     for col in range(9):
-        slot(draw, 55 + col * CELL, 273)
+        slot(draw, 39 + col * CELL, 267)
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
     image.save(OUT)
     print(f"wrote {OUT} ({W}x{H})")
+    generate_io()
 
 
 if __name__ == "__main__":

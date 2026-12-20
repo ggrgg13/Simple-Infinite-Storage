@@ -9,25 +9,44 @@ import org.junit.jupiter.api.Test;
 
 class TerminalLayoutTest {
     @Test
-    void layoutCentresTheVanillaSizedWindowWhenHeightAllows() {
+    void compactWindowCentresAndShrinksBothAxes() {
         TerminalLayout layout = new TerminalLayout(640, 336);
         assertEquals((640 - TerminalLayout.WIDTH) / 2, layout.left());
         assertEquals((336 - TerminalLayout.HEIGHT) / 2, layout.top());
         assertTrue(layout.left() + TerminalLayout.WIDTH <= 640);
         assertTrue(layout.top() + TerminalLayout.HEIGHT <= 336);
-        // The narrow rails stick out to the left of the vanilla container body, like terminal tabs.
-        assertTrue(layout.left() < layout.left() + TerminalLayout.BODY_X);
+        // Narrower and shorter than the previous 246x294 draft, while showing more storage rows.
+        assertEquals(214, TerminalLayout.WIDTH);
+        assertEquals(286, TerminalLayout.HEIGHT);
         assertEquals(TerminalLayout.BODY_X + TerminalLayout.BODY_WIDTH, TerminalLayout.WIDTH);
+        assertEquals(24, TerminalLayout.BODY_X);
+        assertEquals(190, TerminalLayout.BODY_WIDTH);
+        assertEquals(63, TerminalLayout.STORAGE_SLOTS);
+        assertEquals(7, TerminalLayout.STORAGE_ROWS);
+        assertEquals(9, TerminalLayout.STORAGE_COLS);
     }
 
     @Test
-    void everyStorageSlotUsesTheFullVanillaFrameAndKeepsItsIndex() {
+    void searchIsLeftAlignedWithTheStorageGridAndBodyInterior() {
+        assertEquals(TerminalLayout.BODY_X + 14, TerminalLayout.SEARCH_X);
+        assertEquals(TerminalLayout.STORAGE_ORIGIN_X - 1, TerminalLayout.SEARCH_X);
+        assertTrue(TerminalLayout.SEARCH_X < TerminalLayout.BODY_X + TerminalLayout.BODY_WIDTH / 2);
+        assertEquals(4, TerminalLayout.SEARCH_Y);
+        assertEquals(132, TerminalLayout.SEARCH_WIDTH);
+        assertEquals(16, TerminalLayout.SEARCH_HEIGHT);
+        // Search sits above the first storage row without overlapping it.
+        assertTrue(TerminalLayout.SEARCH_Y + TerminalLayout.SEARCH_HEIGHT
+                <= TerminalLayout.STORAGE_ORIGIN_Y - 1);
+    }
+
+    @Test
+    void everyVisibleStorageSlotUsesTheFullFrameAndKeepsItsIndex() {
         TerminalLayout layout = new TerminalLayout(640, 360);
         for (int i = 0; i < TerminalLayout.STORAGE_SLOTS; i++) {
             int x = layout.storageX(i);
             int y = layout.storageY(i);
-            assertEquals(layout.left() + 55 + (i % 9) * 18, x);
-            assertEquals(layout.top() + 31 + (i / 9) * 18, y);
+            assertEquals(layout.left() + 39 + (i % 9) * 18, x);
+            assertEquals(layout.top() + 23 + (i / 9) * 18, y);
             TerminalLayout.Hit topLeft = layout.hit(x - 0.9, y - 0.9);
             assertNotNull(topLeft);
             assertEquals(TerminalLayout.Kind.STORAGE, topLeft.kind());
@@ -39,61 +58,96 @@ class TerminalLayoutTest {
         assertNull(layout.hit(layout.storageX(0) - 1.1, layout.storageY(0)));
         assertNull(layout.hit(layout.storageX(0), layout.storageY(0) - 1.1));
         assertNull(layout.hit(layout.storageX(8) + 17.1, layout.storageY(8)));
-        // Immediately below the fifth row is the gap before the crafting bay, not storage.
-        assertNull(layout.hit(layout.storageX(0), layout.storageY(44) + 17.1));
+        assertNull(layout.hit(layout.storageX(0), layout.storageY(62) + 17.1));
     }
 
     @Test
-    void craftingResultAndPlayerSlotsDoNotOverlapAnyStorageSlot() {
+    void realCraftingGridResultAndPlayerSlotsDoNotOverlapStorage() {
         TerminalLayout layout = new TerminalLayout(640, 360);
+        assertEquals(layout.left() + 39, layout.craftX(0));
+        assertEquals(layout.top() + 151, layout.craftY(0));
         for (int i = 0; i < 9; i++) {
             TerminalLayout.Hit hit = layout.hit(layout.craftX(i) + 5, layout.craftY(i) + 5);
+            assertNotNull(hit);
             assertEquals(TerminalLayout.Kind.CRAFT, hit.kind());
             assertEquals(i, hit.index());
         }
+        assertEquals(layout.left() + 120, layout.resultX());
+        assertEquals(layout.top() + 169, layout.resultY());
         TerminalLayout.Hit result = layout.hit(layout.resultX() - 0.9, layout.resultY() + 16.9);
         assertNotNull(result);
         assertEquals(TerminalLayout.Kind.RESULT, result.kind());
-        assertEquals(0, result.index());
         for (int i = 0; i < 36; i++) {
             TerminalLayout.Hit hit = layout.hit(layout.playerX(i) + 5, layout.playerY(i) + 5);
             assertNotNull(hit);
             assertEquals(TerminalLayout.Kind.PLAYER, hit.kind(), "inventory index " + i);
             assertEquals(i, hit.index());
         }
+        // Slots touch vertically in the compact layout only via their 18px frames; the storage
+        // viewport ends above the crafting grid and the player inventory below it.
+        int lastStorageBottom = layout.storageY(62) + 16;
+        assertTrue(lastStorageBottom <= layout.craftY(0) - 1);
+        int lastCraftBottom = layout.craftY(8) + 16;
+        assertTrue(lastCraftBottom <= layout.playerY(9) - 1);
     }
 
     @Test
-    void playerInventoryOrderIsMainRowsThenHotbarWithVanillaSlotOrigins() {
+    void playerInventoryKeepsItsNineColumnsThreeMainRowsAndHotbarSpacing() {
         TerminalLayout layout = new TerminalLayout(640, 360);
         int left = layout.left();
         int top = layout.top();
-        // Hotbar is inventory indices 0..8 and sits at the bottom.
-        assertEquals(left + 55, layout.playerX(0));
-        assertEquals(top + 273, layout.playerY(0));
-        assertEquals(top + 273, layout.playerY(8));
-        // Main inventory is indices 9..35, rows top to bottom.
-        assertEquals(left + 55, layout.playerX(9));
-        assertEquals(top + 215, layout.playerY(9));
-        assertEquals(left + 55, layout.playerX(18));
-        assertEquals(top + 233, layout.playerY(18));
-        assertEquals(left + 55 + 8 * 18, layout.playerX(35));
-        assertEquals(top + 251, layout.playerY(35));
+        assertEquals(left + 39, layout.playerX(0));
+        assertEquals(top + 267, layout.playerY(0));
+        assertEquals(top + 267, layout.playerY(8));
+        assertEquals(left + 39, layout.playerX(9));
+        assertEquals(top + 209, layout.playerY(9));
+        assertEquals(left + 39, layout.playerX(18));
+        assertEquals(top + 227, layout.playerY(18));
+        assertEquals(left + 39 + 8 * 18, layout.playerX(35));
+        assertEquals(top + 245, layout.playerY(35));
+        // Same 18px slot pitch and four-pixel background gap as vanilla inventory layout; the
+        // two item origins are therefore six pixels apart after their 16px icons.
+        assertEquals(18, layout.playerX(1) - layout.playerX(0));
+        assertEquals(18, layout.playerX(35) - layout.playerX(34));
+        assertEquals(layout.playerY(17) + 18, layout.playerY(18));
+        assertEquals(4, (layout.playerY(0) - 1) - ((layout.playerY(35) - 1) + 18));
+        assertEquals(6, layout.playerY(0) - (layout.playerY(35) + 16));
     }
 
     @Test
-    void menuSlotOriginsMatchTheRenderedLayoutAtZeroOffset() {
-        TerminalLayout relative = new TerminalLayout(TerminalLayout.WIDTH, TerminalLayout.HEIGHT);
-        assertEquals(0, relative.left());
-        assertEquals(0, relative.top());
-        // These are the coordinates used when the menu adds its vanilla slots.
-        assertEquals(55, relative.storageX(0));
-        assertEquals(31, relative.storageY(0));
-        assertEquals(37, relative.craftX(0));
-        assertEquals(141, relative.craftY(0));
-        assertEquals(121, relative.resultX());
-        assertEquals(159, relative.resultY());
-        assertEquals(215, relative.playerY(9));
-        assertEquals(273, relative.playerY(0));
+    void scrollbarThumbIsProportionalClampedAndRoundTrips() {
+        assertEquals(0, TerminalLayout.maxFirstRow(0));
+        assertEquals(0, TerminalLayout.maxFirstRow(63));
+        assertEquals(1, TerminalLayout.maxFirstRow(64));
+        assertEquals(937, TerminalLayout.maxFirstRow(1000));
+        assertEquals(126, TerminalLayout.scrollThumbHeight(0));
+        assertEquals(126, TerminalLayout.scrollThumbHeight(63));
+        assertEquals(124, TerminalLayout.scrollThumbHeight(64));
+        assertEquals(13, TerminalLayout.scrollThumbHeight(630));
+        assertEquals(12, TerminalLayout.scrollThumbHeight(1_000_000), "minimum grab size");
+        assertEquals(TerminalLayout.SCROLLBAR_Y, TerminalLayout.scrollThumbY(63, 999));
+        assertEquals(TerminalLayout.SCROLLBAR_Y, TerminalLayout.scrollThumbY(630, 0));
+        assertEquals(TerminalLayout.SCROLLBAR_Y + 126 - 13, TerminalLayout.scrollThumbY(630, 567));
+        assertEquals(0, TerminalLayout.firstRowForThumbY(630, TerminalLayout.scrollThumbY(630, 0)));
+        assertEquals(567, TerminalLayout.firstRowForThumbY(630, TerminalLayout.scrollThumbY(630, 567)));
+        for (int first : new int[]{0, 1, 50, 200, 283, 500, 566, 567}) {
+            int thumbY = TerminalLayout.scrollThumbY(630, first);
+            int roundTrip = TerminalLayout.firstRowForThumbY(630, thumbY);
+            assertTrue(Math.abs(roundTrip - first) <= 2, first + " -> " + thumbY + " -> " + roundTrip);
+        }
+        // Dragging beyond either end clamps to the track.
+        assertEquals(0, TerminalLayout.firstRowForThumbY(630, -1000));
+        assertEquals(567, TerminalLayout.firstRowForThumbY(630, 10000));
+    }
+
+    @Test
+    void wheelScrollingMovesOneRowAndClampsAtEnds() {
+        assertEquals(0, TerminalLayout.scrolledFirstRow(63, 0, 1));
+        assertEquals(1, TerminalLayout.scrolledFirstRow(64, 0, 1));
+        assertEquals(0, TerminalLayout.scrolledFirstRow(64, 0, -1));
+        assertEquals(567, TerminalLayout.scrolledFirstRow(630, 566, 1));
+        assertEquals(567, TerminalLayout.scrolledFirstRow(630, 567, 1));
+        assertEquals(566, TerminalLayout.scrolledFirstRow(630, 567, -1));
+        assertEquals(0, TerminalLayout.scrolledFirstRow(0, 0, 1));
     }
 }

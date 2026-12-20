@@ -1,6 +1,9 @@
 {
-  "parent": "minecraft:block/cube_all",
+  "parent": "minecraft:block/orientable_with_bottom",
   "textures": {
-    "all": "simple_infinite_storage:block/io_block"
+    "bottom": "simple_infinite_storage:block/io_block_bottom",
+    "front": "simple_infinite_storage:block/io_block_front",
+    "side": "simple_infinite_storage:block/io_block_side",
+    "top": "simple_infinite_storage:block/io_block_top"
   }
 }

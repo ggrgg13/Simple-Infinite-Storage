@@ -13,14 +13,13 @@ public enum StorageClickAction {
     DEPOSIT_ONE,
     MOVE_STACK_TO_PLAYER,
     PICKUP_ONE,
-    ADD_GHOST,
+    CREATIVE_DUPLICATE,
     NONE;
 
     public static StorageClickAction resolve(ClickType type, int button, boolean carriedEmpty) {
         if (type == ClickType.CLONE) {
-            // Our ghost crafting shortcut; vanilla only emits this for pick-item, and the screen
-            // also emits it for middle-click in survival.
-            return ADD_GHOST;
+            // Creative pick-item on a network entry duplicates a stack, as in AE2's terminal.
+            return CREATIVE_DUPLICATE;
         }
         if (type == ClickType.PICKUP) {
             if (button == 0) {
