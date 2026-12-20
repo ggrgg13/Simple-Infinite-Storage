@@ -351,6 +351,9 @@ text, icons or textures are copied (ADR-020, ADR-026). The maintainer approved t
 art direction (Q-21, ADR-029): a compact vanilla chest-UI silhouette, original dark-chest-framed
 blocks (oak crafting-lattice top and oak-grain vortex, oak-board Extender, iron-funnel I/O)
 and a vanilla-grey non-blurred editor. These are implemented and observed in the live client.
+ADR-037 gives the mod a matching original store/mod-list icon: the honey-oak side texture
+scaled with crisp pixels on a flat muted blue-green square, with a single cream infinity mark
+in front. It deliberately uses a small palette, hard shadow and no gradients or glow.
 ADR-032 adds optional recipe-transfer bridges for the terminal's real crafting grid, extended
 by ADR-036 to the official JEI, EMI and REI APIs. Each client handler is gated by its own
 viewer's plugin loader and sends only a bounded recipe id through one shared request helper.

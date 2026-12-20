@@ -1415,3 +1415,37 @@ test runtime. `verifyModVersion` passes for the new `1.21.1-0.1.0` artifact name
 embedded metadata. Live graphical button clicks in EMI-only and REI-only clients were not
 performed in this pass; source-level API conformance and optional loading are verified as
 above.
+
+## ADR-037 · Original flat pixel-art mod icon
+
+**Status:** Accepted and implemented (maintainer request, 2026-12).
+
+**Requirements and publishing standard.** The icon should be simple and not look
+AI-generated: a plain background, the Infinite Storage Block as the subject and an infinity
+symbol in front. A 512x512 opaque RGB PNG is the common denominator for distribution:
+CurseForge requires a square 1:1 PNG of at least 400x400 (larger images are downscaled),
+Modrinth accepts PNG icons up to 256 KiB, and NeoForge reads `logoFile` from the resource/JAR
+root for the mod list. Square framing avoids platform-dependent cropping, and the opaque
+background avoids light/dark theme fringes. A 512 master also downsamples acceptably to the
+32–64 px sizes used in menus.
+
+**Art direction.** Flat muted blue-green `#244048` fills the whole square. The single subject
+is the existing original `storage_block_side.png` honey-oak vortex texture enlarged 24x with
+nearest-neighbour sampling to 384x384 at (64,64), preserving its 16-pixel grid instead of
+inventing new illustration. A hard-edged offset rectangle in `#192b2f` gives one restrained
+shadow, with no blur. In front, one geometric lemniscate is stroked in warm cream `#f5dfae`
+with a dark walnut outline `#1b110d`. There are no gradients, glow, sparkles, particles,
+glossy bevels, extra glyph shadows, text, mockup frame or external/AI-generated image assets.
+The limited palette, flat fill and deliberately pixelated block are the intended hand-authored
+look.
+
+**Reproducible source.** `scripts/generate_mod_icon.py` derives the icon solely from the
+existing block texture and the fixed geometry/palette above. The infinity layer stamps round
+strokes along a parametric lemniscate at 3x and downsamples once for clean antialiasing;
+this replaced an initial polyline attempt that left seams and was discarded before commit.
+Output is `src/main/resources/icon.png`, 512x512 opaque RGB PNG, 25,580 bytes.
+
+**Verification.** The master and 32/48/64 px downscaled previews were inspected visually:
+the block silhouette and infinity mark remain distinct, and the icon has no transparency.
+`neoforge.mods.toml` declares `logoFile="icon.png"`; the final build embeds the same PNG at
+the JAR root. Live in-game mod-list rendering was not separately observed in this pass.

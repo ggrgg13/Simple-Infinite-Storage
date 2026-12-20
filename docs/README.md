@@ -31,6 +31,8 @@ whitelist extraction continue (ADR-035).
 Optional terminal crafting recipe transfer now supports the mainstream NeoForge 1.21.1 recipe
 viewers JEI, EMI and REI through their official compile-only APIs; none is bundled or required
 (ADR-036). The release version is `1.21.1-0.1.0`.
+ADR-037 adds the original 512x512 opaque mod icon (flat blue-green ground, pixelated main
+block, cream foreground infinity mark) referenced by NeoForge `logoFile` metadata.
 
 ## Contents
 
