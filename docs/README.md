@@ -33,6 +33,8 @@ viewers JEI, EMI and REI through their official compile-only APIs; none is bundl
 (ADR-036). The release version is `1.21.1-0.1.0`.
 ADR-037 adds the original 512x512 opaque mod icon (flat blue-green ground, pixelated main
 block, cream foreground infinity mark) referenced by NeoForge `logoFile` metadata.
+ADR-038 licenses the project under MIT; the licence text ships with the release artifact and
+the NeoForge metadata reads `MIT`.
 
 ## Contents
 

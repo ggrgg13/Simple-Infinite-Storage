@@ -1449,3 +1449,30 @@ Output is `src/main/resources/icon.png`, 512x512 opaque RGB PNG, 25,580 bytes.
 the block silhouette and infinity mark remain distinct, and the icon has no transparency.
 `neoforge.mods.toml` declares `logoFile="icon.png"`; the final build embeds the same PNG at
 the JAR root. Live in-game mod-list rendering was not separately observed in this pass.
+
+## ADR-038 · MIT project licence and packaged licence text
+
+**Status:** Accepted and implemented (maintainer request, 2026-12).
+
+**Decision.** Simple Infinite Storage is released under the standard MIT License with
+copyright held by `ggrgg`, year 2026. The canonical, unmodified MIT text is in the repository
+root `LICENSE`. `mod_license=MIT` is the single metadata source and expands into
+`license="MIT"` in `META-INF/neoforge.mods.toml`; the release `jar` task also copies `LICENSE`
+to the JAR root so recipients receive the permission notice and warranty disclaimer with the
+binary.
+
+**Scope.** MIT covers the original project source, documentation, generated textures, icon and
+other original assets. SQLite JDBC is bundled through Jar-in-Jar under its own Apache-2.0
+licence and keeps its own embedded notices; optional JEI, EMI and REI APIs are compile-time
+only and are not redistributed by this project. Referenced upstream mods were used for study
+only and none of their code or assets are included. The maintainer-owned root README remains
+unchanged by this decision.
+
+**Verification.** The final build expands NeoForge metadata to `license="MIT"` and embeds the
+root `LICENSE` byte-for-byte in `simple_infinite_storage-1.21.1-0.1.0.jar`; the existing
+75-test suite and `verifyModVersion` remain green. During verification a first build reused
+old expanded resource output and still contained `All Rights Reserved`; `processResources` now
+declares every expanded metadata field (not only version) as an input, and `verifyModVersion`
+checks the packaged licence string and compares embedded `LICENSE` bytes with the root file.
+The corrected JAR reports `license="MIT"`, `version="1.21.1-0.1.0"`,
+`logoFile="icon.png"`, and a matching 1,062-byte `LICENSE`.
