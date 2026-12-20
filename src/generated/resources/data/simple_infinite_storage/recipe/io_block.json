@@ -8,14 +8,14 @@
     "I": {
       "tag": "c:ingots/iron"
     },
-    "S": {
-      "tag": "simple_infinite_storage:storage_blocks"
+    "P": {
+      "tag": "minecraft:planks"
     }
   },
   "pattern": [
-    " I ",
-    "ISI",
-    " H "
+    "PIP",
+    "IHI",
+    "PIP"
   ],
   "result": {
     "count": 1,

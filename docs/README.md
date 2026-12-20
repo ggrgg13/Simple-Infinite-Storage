@@ -20,7 +20,8 @@ graphical Prism client, and the new compact real-crafting UI was observed render
 roadmap items are checked; unchecked items are not claimed delivered. Open items in
 [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md) include Q-18 (measured directory memory above the
 planning target), Q-19 (Linux/WSL real-jar run and real pipe mod), Q-20 (third-party
-slot-interaction mod runtime); Q-21 art direction is resolved and implemented. Start reading progress and acceptance evidence in
+slot-interaction mod runtime); Q-21 art direction is resolved and implemented. I/O settings v4
+adds whole-port output frequency in ticks alongside output speed (ADR-031). Start reading progress and acceptance evidence in
 [`ROADMAP.md`](ROADMAP.md), then measured results in [`PERFORMANCE.md`](PERFORMANCE.md).
 
 ## Contents

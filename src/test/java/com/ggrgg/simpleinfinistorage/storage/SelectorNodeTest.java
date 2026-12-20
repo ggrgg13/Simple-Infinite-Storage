@@ -133,6 +133,7 @@ class SelectorNodeTest {
     void portSettingsRoundTripMigrateV1AndRefuseUnknownVersions() {
         IoPortSettings settings = new IoPortSettings();
         settings.outputSpeed = 17L;
+        settings.outputFrequencyTicks = 7L;
         settings.redstoneMode = RedstoneMode.OFF;
         settings.face("up").enabled = false;
         settings.face("east").outputEnabled = true;
@@ -142,6 +143,7 @@ class SelectorNodeTest {
         assertTrue(restored.face("east").outputEnabled);
         assertTrue(restored.face("north").inputEnabled);
         assertEquals(17L, restored.outputSpeed);
+        assertEquals(7L, restored.outputFrequencyTicks);
         assertEquals(RedstoneMode.OFF, restored.redstoneMode);
         assertEquals("#c:ingots !#c:copper", restored.face("east").filter.search());
 
@@ -154,12 +156,21 @@ class SelectorNodeTest {
         assertEquals("*", migrated.face("east").filter.search());
         assertFalse(migrated.face("west").outputEnabled);
         assertEquals(RedstoneMode.IGNORE, migrated.redstoneMode);
+        assertEquals(1L, migrated.outputFrequencyTicks);
 
         var legacyV2 = JsonParser.parseString(settings.toJson()).getAsJsonObject();
         legacyV2.addProperty("version", 2);
         legacyV2.remove("redstoneMode");
+        legacyV2.remove("outputFrequencyTicks");
         IoPortSettings migratedV2 = IoPortSettings.fromJson(legacyV2.toString());
         assertEquals(RedstoneMode.IGNORE, migratedV2.redstoneMode);
+        assertEquals(1L, migratedV2.outputFrequencyTicks);
+        var legacyV3 = JsonParser.parseString(settings.toJson()).getAsJsonObject();
+        legacyV3.addProperty("version", 3);
+        legacyV3.remove("outputFrequencyTicks");
+        IoPortSettings migratedV3 = IoPortSettings.fromJson(legacyV3.toString());
+        assertEquals(RedstoneMode.OFF, migratedV3.redstoneMode);
+        assertEquals(1L, migratedV3.outputFrequencyTicks);
         assertEquals(RedstoneMode.OFF, IoPortSettings.fromJson(settings.toJson()).redstoneMode);
 
         var json = JsonParser.parseString(settings.toJson()).getAsJsonObject();
@@ -171,6 +182,12 @@ class SelectorNodeTest {
         var badMode = JsonParser.parseString(settings.toJson()).getAsJsonObject();
         badMode.addProperty("redstoneMode", "maybe");
         assertThrows(IllegalArgumentException.class, () -> IoPortSettings.fromJson(badMode.toString()));
+        var missingFrequency = JsonParser.parseString(settings.toJson()).getAsJsonObject();
+        missingFrequency.remove("outputFrequencyTicks");
+        assertThrows(IllegalArgumentException.class, () -> IoPortSettings.fromJson(missingFrequency.toString()));
+        var zeroFrequency = JsonParser.parseString(settings.toJson()).getAsJsonObject();
+        zeroFrequency.addProperty("outputFrequencyTicks", 0);
+        assertThrows(IllegalArgumentException.class, () -> IoPortSettings.fromJson(zeroFrequency.toString()));
     }
 
     @Test

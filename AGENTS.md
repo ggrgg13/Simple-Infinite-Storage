@@ -79,8 +79,13 @@ Chinese name, fixes real-inventory tooltips, and adds a persisted whole-port red
 (on -> off -> ignore) that overrides every face master on both input and output while keeping
 each face's input/output channel switches. All three blocks have oak-plank hardness 2.0,
 resistance 3.0, no tool requirement and belong to `minecraft:mineable/axe`; the main block's
-`particle` texture is explicit. Extender gives 8 per craft; I/O is three iron ingots around a
-storage block with a hopper below. Terminal manual testing is largely handed to the maintainer;
+`particle` texture is explicit. ADR-031 replaces both station recipes with tag-only wooden
+frames (planks/iron around a crafting table for Extender, yielding 8; planks/iron around a
+hopper for I/O), so neither consumes a storage block. I/O also has Chinese display name
+`无限存储输入输出端口`, and settings version 4 adds `outputFrequencyTicks` (default 1; v1-3
+migrate to 1). The lower-right numeric boxes edit output speed in items per output tick per
+output face (-1 unlimited) and whole-port output frequency in ticks (1 = every tick).
+Terminal manual testing is largely handed to the maintainer;
 remaining work includes third-party interaction-mod/pipe runtime checks, Linux/WSL execution
 and Q-18/Q-20. Do not treat unchecked roadmap items as delivered.
 

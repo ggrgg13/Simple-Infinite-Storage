@@ -1,11 +1,11 @@
 {
   "parent": "minecraft:recipes/root",
   "criteria": {
-    "has_storage_block": {
+    "has_crafting_table": {
       "conditions": {
         "items": [
           {
-            "items": "#simple_infinite_storage:storage_blocks"
+            "items": "#c:player_workstations/crafting_tables"
           }
         ]
       },
@@ -21,7 +21,7 @@
   "requirements": [
     [
       "has_the_recipe",
-      "has_storage_block"
+      "has_crafting_table"
     ]
   ],
   "rewards": {

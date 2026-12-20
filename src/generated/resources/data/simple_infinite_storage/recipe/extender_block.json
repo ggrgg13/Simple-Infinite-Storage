@@ -2,17 +2,20 @@
   "type": "minecraft:crafting_shaped",
   "category": "misc",
   "key": {
+    "C": {
+      "tag": "c:player_workstations/crafting_tables"
+    },
     "I": {
       "tag": "c:ingots/iron"
     },
-    "S": {
-      "tag": "simple_infinite_storage:storage_blocks"
+    "P": {
+      "tag": "minecraft:planks"
     }
   },
   "pattern": [
-    " I ",
-    "ISI",
-    " I "
+    "PIP",
+    "ICI",
+    "PIP"
   ],
   "result": {
     "count": 8,

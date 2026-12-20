@@ -98,8 +98,36 @@ class RecipeTagsIntegrationTest {
         assertEquals("Infinite Storage Extender", en.get("block.simple_infinite_storage.extender_block").getAsString());
         assertEquals("无限存储扩展方块", zh.get("block.simple_infinite_storage.extender_block").getAsString());
         assertEquals("Infinite Storage IO Port", en.get("block.simple_infinite_storage.io_block").getAsString());
+        assertEquals("无限存储输入输出端口", zh.get("block.simple_infinite_storage.io_block").getAsString());
+        assertEquals("无限存储输入输出端口", zh.get("screen.simple_infinite_storage.io_settings").getAsString());
         assertEquals("Apply & Save", en.get("io.apply").getAsString());
         assertEquals("应用并保存", zh.get("io.apply").getAsString());
+        assertEquals("输出速度", zh.get("io.output.speed").getAsString());
+        assertEquals("输出频率", zh.get("io.output.frequency").getAsString());
+        for (String side : List.of("en", "zh")) {
+            JsonObject lang = side.equals("en") ? en : zh;
+            assertTrue(lang.has("io.output.speed.tooltip"));
+            assertTrue(lang.has("io.output.frequency.tooltip"));
+            assertTrue(lang.has("io.notice.invalid_number"));
+            assertTrue(lang.has("io.notice.speed_range"));
+            assertTrue(lang.has("io.notice.frequency_range"));
+        }
+        // Safety: both station-like blocks must be craftable without any storage-block ingredient.
+        for (String recipe : List.of("io_block", "extender_block")) {
+            JsonObject json = JsonParser.parseString(resource(
+                    "data/simple_infinite_storage/recipe/" + recipe + ".json")).getAsJsonObject();
+            for (var entry : json.getAsJsonObject("key").entrySet()) {
+                assertFalse(entry.getValue().getAsJsonObject().get("tag").getAsString()
+                                .equals("simple_infinite_storage:storage_blocks"),
+                        recipe + " must never consume a stored storage block");
+            }
+        }
+        assertEquals(8, JsonParser.parseString(resource(
+                "data/simple_infinite_storage/recipe/extender_block.json")).getAsJsonObject()
+                .getAsJsonObject("result").get("count").getAsInt());
+        assertEquals(1, JsonParser.parseString(resource(
+                "data/simple_infinite_storage/recipe/io_block.json")).getAsJsonObject()
+                .getAsJsonObject("result").get("count").getAsInt());
         for (String mode : List.of("on", "off", "ignore")) {
             assertTrue(en.has("io.redstone.value." + mode));
             assertTrue(zh.has("io.redstone.value." + mode));
@@ -152,10 +180,9 @@ class RecipeTagsIntegrationTest {
     @Test
     void ioAndExtenderRecipesStillResolveToTheirExpectedOutputs(MinecraftServer server) throws Exception {
         List<ItemStack> ioGrid = new ArrayList<>(List.of(
-                ItemStack.EMPTY, new ItemStack(Items.IRON_INGOT), ItemStack.EMPTY,
-                new ItemStack(Items.IRON_INGOT), new ItemStack(ModBlocks.STORAGE_ITEM.get()),
-                new ItemStack(Items.IRON_INGOT),
-                ItemStack.EMPTY, new ItemStack(Items.HOPPER), ItemStack.EMPTY));
+                new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.IRON_INGOT), new ItemStack(Items.OAK_PLANKS),
+                new ItemStack(Items.IRON_INGOT), new ItemStack(Items.HOPPER), new ItemStack(Items.IRON_INGOT),
+                new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.IRON_INGOT), new ItemStack(Items.OAK_PLANKS)));
         CraftingInput ioInput = CraftingInput.of(3, 3, ioGrid);
         ItemStack ioResult = onServer(server, () -> {
             RecipeHolder<CraftingRecipe> holder = server.getRecipeManager()
@@ -163,11 +190,12 @@ class RecipeTagsIntegrationTest {
             return holder == null ? ItemStack.EMPTY : holder.value().assemble(ioInput, server.registryAccess());
         });
         assertTrue(ioResult.is(ModBlocks.IO_ITEM.get()), "expected I/O port, got " + ioResult);
+        assertEquals(1, ioResult.getCount());
 
         List<ItemStack> extenderGrid = new ArrayList<>(List.of(
-                ItemStack.EMPTY, new ItemStack(Items.IRON_INGOT), ItemStack.EMPTY,
-                new ItemStack(Items.IRON_INGOT), new ItemStack(ModBlocks.STORAGE_ITEM.get()), new ItemStack(Items.IRON_INGOT),
-                ItemStack.EMPTY, new ItemStack(Items.IRON_INGOT), ItemStack.EMPTY));
+                new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.IRON_INGOT), new ItemStack(Items.OAK_PLANKS),
+                new ItemStack(Items.IRON_INGOT), new ItemStack(Items.CRAFTING_TABLE), new ItemStack(Items.IRON_INGOT),
+                new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.IRON_INGOT), new ItemStack(Items.OAK_PLANKS)));
         CraftingInput extenderInput = CraftingInput.of(3, 3, extenderGrid);
         ItemStack extenderResult = onServer(server, () -> {
             RecipeHolder<CraftingRecipe> holder = server.getRecipeManager()

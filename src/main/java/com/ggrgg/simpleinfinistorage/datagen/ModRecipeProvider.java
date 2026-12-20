@@ -10,6 +10,7 @@ import net.minecraft.data.PackOutput;
 import net.minecraft.data.recipes.RecipeCategory;
 import net.minecraft.data.recipes.RecipeProvider;
 import net.minecraft.data.recipes.ShapedRecipeBuilder;
+import net.minecraft.tags.ItemTags;
 import net.neoforged.neoforge.common.Tags;
 
 public final class ModRecipeProvider extends RecipeProvider {
@@ -20,8 +21,10 @@ public final class ModRecipeProvider extends RecipeProvider {
     @Override
     protected void buildRecipes(net.minecraft.data.recipes.RecipeOutput output, HolderLookup.Provider registries) {
         // Every ingredient is a tag. Vanilla members keep the default recipes unchanged, while
-        // modded chests, crafting tables, iron ingots, redstone dust and compatible hoppers can
-        // participate through the same conventional tags.
+        // modded chests, planks, crafting tables, iron ingots and compatible hoppers can
+        // participate through the same conventional tags. Neither the Extender nor the I/O port
+        // consumes a storage block: both cores are ordinary crafting stations so stored items
+        // can never be destroyed by accidentally crafting with a bound storage block.
         ShapedRecipeBuilder.shaped(RecipeCategory.MISC, ModBlocks.STORAGE_ITEM.get())
                 .pattern("CCC")
                 .pattern("CTC")
@@ -35,21 +38,22 @@ public final class ModRecipeProvider extends RecipeProvider {
                 new com.ggrgg.simpleinfinistorage.item.crafting.StorageCopyRecipe(
                         net.minecraft.world.item.crafting.CraftingBookCategory.MISC), null);
         ShapedRecipeBuilder.shaped(RecipeCategory.REDSTONE, ModBlocks.IO_ITEM.get())
-                .pattern(" I ")
-                .pattern("ISI")
-                .pattern(" H ")
+                .pattern("PIP")
+                .pattern("IHI")
+                .pattern("PIP")
+                .define('P', ItemTags.PLANKS)
                 .define('I', Tags.Items.INGOTS_IRON)
-                .define('S', ModTags.Items.STORAGE_BLOCKS)
                 .define('H', ModTags.Items.HOPPERS)
-                .unlockedBy("has_storage_block", has(ModTags.Items.STORAGE_BLOCKS))
+                .unlockedBy("has_hopper", has(ModTags.Items.HOPPERS))
                 .save(output);
         ShapedRecipeBuilder.shaped(RecipeCategory.MISC, ModBlocks.EXTENDER_ITEM.get(), 8)
-                .pattern(" I ")
-                .pattern("ISI")
-                .pattern(" I ")
+                .pattern("PIP")
+                .pattern("ICI")
+                .pattern("PIP")
+                .define('P', ItemTags.PLANKS)
                 .define('I', Tags.Items.INGOTS_IRON)
-                .define('S', ModTags.Items.STORAGE_BLOCKS)
-                .unlockedBy("has_storage_block", has(ModTags.Items.STORAGE_BLOCKS))
+                .define('C', Tags.Items.PLAYER_WORKSTATIONS_CRAFTING_TABLES)
+                .unlockedBy("has_crafting_table", has(Tags.Items.PLAYER_WORKSTATIONS_CRAFTING_TABLES))
                 .save(output);
     }
 }

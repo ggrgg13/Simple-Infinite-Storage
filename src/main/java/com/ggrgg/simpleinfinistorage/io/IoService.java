@@ -192,6 +192,14 @@ public final class IoService implements StorageService.ServerTicker {
         }
     }
 
+    /**
+     * Test hook for deterministic manual runtime ticks: calling {@link IoRuntime#tick()} directly
+     * bypasses the server ticker, so tests modelling elapsed server ticks advance this clock too.
+     */
+    void advanceManualTickClock(long ticks) {
+        currentTick += ticks;
+    }
+
     private static long effectiveOutputLimit(long portSpeed, long configMax) {
         if (configMax >= 0L) {
             return portSpeed < 0L ? configMax : Math.min(portSpeed, configMax);
@@ -211,6 +219,7 @@ public final class IoService implements StorageService.ServerTicker {
         boolean invalidSettingsLogged;
         int backoffTicks;
         int failures;
+        long outputCooldownTicks;
         final EnumMap<Direction, FaceRuntime> faceStates = new EnumMap<>(Direction.class);
         final List<Runnable> loadWaiters = new ArrayList<>();
 
@@ -236,6 +245,7 @@ public final class IoService implements StorageService.ServerTicker {
             this.settingsLoaded = true;
             this.backoffTicks = 0;
             this.failures = 0;
+            this.outputCooldownTicks = 0L;
             resetFaceStates();
             StorageEngine engine = service.engine();
             if (engine != null && !engine.savePort(portId, settings.toJson())) {
@@ -253,6 +263,18 @@ public final class IoService implements StorageService.ServerTicker {
                 return;
             }
             boolean powered = redstonePowered();
+            if (outputCooldownTicks > 0L) {
+                // Frequency spaces completed output passes. Backoff still elapses every server
+                // tick; only the next output opportunity waits for the cooldown to reach zero.
+                outputCooldownTicks--;
+                for (FaceRuntime state : faceStates.values()) {
+                    if (state.backoffTicks > 0) {
+                        state.backoffTicks--;
+                    }
+                }
+                return;
+            }
+            boolean attemptedOutput = false;
             for (Direction direction : Direction.values()) {
                 IoPortSettings.FaceSettings face = settings.face(direction.getName());
                 if (!settings.redstoneMode.effectiveFaceEnabled(face.enabled, powered)
@@ -264,7 +286,11 @@ public final class IoService implements StorageService.ServerTicker {
                     state.backoffTicks--;
                     continue;
                 }
+                attemptedOutput = true;
                 tickOutput(direction, face, state);
+            }
+            if (attemptedOutput) {
+                outputCooldownTicks = Math.max(0L, settings.outputFrequencyTicks - 1L);
             }
         }
 

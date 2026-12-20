@@ -966,7 +966,8 @@ JEI rendering on other scales and non-Windows execution remain outside this veri
 
 **Status:** Accepted and implemented (maintainer follow-up, 2026-12). Amends the save control
 and Extender localization in ADR-029, and supersedes the ADR-022/027/028-era input-speed,
-selector-editor and recipe details that conflict with the current build.
+selector-editor and recipe details that conflict with the current build. ADR-031 supersedes
+the Extender/I/O recipe ingredients and output wording in this record.
 
 **Save action.** The text button is replaced by a 20×20 square vanilla-style button at (26, 92)
 in the left column. Its original 16×16 transparent glyph (`textures/gui/save_icon.png`, drawn
@@ -1037,3 +1038,71 @@ editor then displayed its item tooltip normally. The final deployed jar was rela
 loaded the saved world cleanly. Physical axe break timing and redstone power in the graphical
 client were not separately stopwatch-tested; they are covered by the runtime properties/tag
 and embedded-server redstone integration test above.
+
+## ADR-031 · Safe station recipes, IO Port Chinese name and output speed/frequency fields
+
+**Status:** Accepted and implemented (maintainer follow-up, 2026-12). Supersedes ADR-030's
+Extender/I/O recipe ingredients and IO Port localization; extends the ADR-022/028 output-speed
+model with a tick frequency.
+
+**Why the recipes changed.** A placed or copied storage block carries a bound record id and may
+hold items. Using storage blocks as ingredients could destroy such a record through an ordinary
+crafting click. Extender and I/O Port are now ordinary stations built from non-record-bearing
+items only. Both are shaped recipes whose every symbol resolves to a tag:
+
+| Result | Pattern (top to bottom) | Tags | Count |
+|---|---|---|---|
+| Infinite Storage Extender | `PIP / ICI / PIP` | `P=minecraft:planks`, `I=c:ingots/iron`, `C=c:player_workstations/crafting_tables` | 8 |
+| Infinite Storage IO Port | `PIP / IHI / PIP` | `P=minecraft:planks`, `I=c:ingots/iron`, `H=simple_infinite_storage:hoppers` | 1 |
+
+The four planks occupy the corners, the four iron ingots the cross edges, and the centre is a
+crafting table or hopper respectively. Neither recipe references the
+`simple_infinite_storage:storage_blocks` tag or any item id. Existing modded planks, ingots,
+workstations and hoppers still participate through conventional tags. The storage block and
+copy recipes are unchanged.
+
+**Localization.** `zh_cn` now displays `无限存储输入输出端口` for both the I/O block item and its
+screen title. The English brand name remains `Infinite Storage IO Port` and the id remains
+`io_block`. Extender stays `无限存储扩展方块` / `Infinite Storage Extender` / `extender_block`.
+
+**Settings and UI.** Settings format version 4 adds top-level `outputFrequencyTicks`, a
+positive 64-bit integer defaulting to `1`. Versions 1-3 migrate to frequency 1, preserving
+their every-tick output cadence; version 4 requires the field. `outputSpeed` remains items per
+active output tick for each output face, `-1` unlimited, validated as `-1` or non-negative and
+still bounded by `automation.maxOutputSpeed` and the internal work budget. Two numeric EditBoxes
+use the previously empty lower-right column at x=241, width 62: `Output speed` (y=150, default
+`-1`) sits below the tag filter, and `Frequency` (y=181, default `1`) sits immediately below
+it, parallel to the real inventory without overlapping any slot. Chinese labels are `输出速度`
+and `输出频率`; both fields show explanatory hover tooltips with units. Speed accepts only
+digits with an optional minus sign, frequency only digits, both up to 19 characters. Clicking
+the floppy save button parses them as longs before sending; non-numeric text, speed below -1,
+or frequency below 1 shows a red notice and sends no packet. Valid values become part of the
+same full settings save as face filters and redstone mode.
+
+**Runtime semantics.** Output frequency is a whole-port interval measured in server ticks. When
+an output pass actually starts, every eligible output face is visited under its existing
+independent cursor/backoff/allowance rules. If at least one eligible face was attempted, the
+runtime then waits `outputFrequencyTicks - 1` server ticks before another pass may start. Thus
+frequency 1 runs every tick as before, frequency 2 runs every other tick, and frequency 20 runs
+once per second. Per-face backoff still counts down each server tick during the cooldown. At a
+pass, each output face can deliver up to its `outputSpeed` allowance (or the stricter config
+ceiling); unused allowance is not banked across ticks. Under saturating demand average per-face
+throughput is therefore approximately `outputSpeed / outputFrequencyTicks` items per tick,
+further limited by target acceptance and internal budgets. Applying settings resets cooldown,
+cursors and allowances; redstone gating and face output switches are evaluated before a pass is
+attempted. A blocked/disabled gate does not accumulate missed passes.
+
+**Verification.** Final `build` passes 68 tests, zero failures/errors/skips. Settings tests cover
+round-trip of frequency 7, v1/v2/v3 migration to frequency 1, strict rejection of a missing or
+zero frequency in v4, and existing redstone/mode checks. The embedded-server rate test now also
+proves speed 5 with frequency 3 delivers 5, emits nothing for exactly two cooldown ticks, then
+delivers another 5 on the following tick (15 -> 20 chest total, storage 4985 -> 4980). Recipe
+tests verify the new plank/iron/crafting-table and plank/iron/hopper grids assemble the right
+items with counts 8 and 1, every ingredient is only a tag, and generated Extender/I/O recipes
+contain no storage-block ingredient. Resource assertions cover all new Chinese strings and both
+output-field labels/tooltips. The final deployed Prism client loaded the saved world and its
+live I/O editor was observed rendering `输出速度` with value `-1` and `输出频率` with value `1`
+in the lower-right column, including the frequency tooltip, below the unchanged tag filter.
+Typing replacement values in that live window was not independently exercised in this pass;
+the parsing/filter path is implemented in the screen and the saved value/runtime paths are
+covered by the tests above.

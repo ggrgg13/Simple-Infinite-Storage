@@ -811,6 +811,30 @@ class GameFeaturesTest {
             io.runtime().tick();
             assertEquals(10L, chestIron(chest), "second tick in the same server tick must not bank allowance");
             assertEquals(4990L, engine.getAmount(record, iron).amount());
+
+            // Output frequency spaces whole-port passes in ticks. With speed 5 and frequency 3,
+            // one pass delivers up to 5 per output face, then the next two ticks are cooldown.
+            IoPortSettings paced = new IoPortSettings();
+            paced.outputSpeed = 5L;
+            paced.outputFrequencyTicks = 3L;
+            paced.face("east").outputEnabled = true;
+            paced.face("east").filter.setSearch("*minecraft:iron_ingot");
+            io.runtime().applySettings(paced);
+            IoService ioService = StorageService.current().io();
+            ioService.advanceManualTickClock(1L);
+            io.runtime().tick();
+            assertEquals(15L, chestIron(chest));
+            assertEquals(4985L, engine.getAmount(record, iron).amount());
+            ioService.advanceManualTickClock(1L);
+            io.runtime().tick();
+            ioService.advanceManualTickClock(1L);
+            io.runtime().tick();
+            assertEquals(15L, chestIron(chest), "two cooldown ticks must not emit items");
+            assertEquals(4985L, engine.getAmount(record, iron).amount());
+            ioService.advanceManualTickClock(1L);
+            io.runtime().tick();
+            assertEquals(20L, chestIron(chest), "the pass after the cooldown emits another allowance");
+            assertEquals(4980L, engine.getAmount(record, iron).amount());
             return null;
         });
     }

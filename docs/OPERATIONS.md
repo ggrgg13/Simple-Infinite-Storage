@@ -63,19 +63,20 @@ per-record SQLite page attribution.
 ## I/O port settings
 
 Right-click an I/O block to edit its database-backed settings. The block entity stores only a
-16-byte port id. Current settings version 3 (ADR-028/029/030): six per-face endpoints with
-independent input/output switches and visual classification, a port output speed, and a
-whole-port redstone mode. Fresh ports default to all face masters on, input on, output off,
-empty classification, output speed `-1`, and redstone mode **No effect**; versions 1/2 migrate
-with the old behaviour preserved. On means a redstone signal forces every face master on and
-no signal forces the port off; Off means a signal forces the port off and no signal forces all
-face masters on; No effect ignores the signal and uses each face's master. The override is
-global for both input and output, but a face's own Accept input / Enable output switch still
-applies. The left-column redstone button cycles and the square floppy button saves. Earlier
-single-face documentation follows for history. Older defaults: input enabled, output disabled, no selector, both speeds `-1`
-(use config ceiling), target face `north`. Speed is items/tick; the effective value is the
-stricter of the port value and config ceiling. `-1` removes the rate throttle, not the
-internal tick work budget.
+16-byte port id. Current settings version 4 (ADR-028/029/030/031): six per-face endpoints with
+independent input/output switches and visual classification, port output speed and whole-port
+output frequency, and a whole-port redstone mode. Fresh ports default to all face masters on,
+input on, output off, empty classification, output speed `-1`, output frequency `1` tick, and
+redstone mode **No effect**; versions 1-3 migrate with the old behaviour and frequency 1.
+On means a redstone signal forces every face master on and no signal forces the port off; Off
+means a signal forces the port off and no signal forces all face masters on; No effect ignores
+the signal and uses each face's master. The override is global for both input and output, but
+a face's own Accept input / Enable output switch still applies. The left-column redstone
+button cycles and the square floppy button saves. In the lower-right column, Output speed is
+items per active output tick for each output face (`-1` unlimited, still bounded by the
+stricter config ceiling and internal work budget); Frequency is the number of ticks between
+whole-port output passes (`1` = every tick, `20` = once per second). Invalid numbers show a
+red notice and are not sent. Earlier single-face documentation below is historical.
 
 - Input capability has one placeholder slot that always reports empty; extraction always
   returns empty. Input accepts any offered stack under its exact identity, limited by input
@@ -142,9 +143,11 @@ Every shaped recipe ingredient is a tag (ADR-025): `c:chests`,
 tags `simple_infinite_storage:hoppers` (default: `minecraft:hopper`) and
 `simple_infinite_storage:storage_blocks` (default: our storage block). Add to the owned tags
 in a datapack or mod to use another mod's equivalent item; add to the conventional `c:` tags
-for chests, workstations or ingots. Extender is the iron cross around a storage block and
-yields 8; I/O Port is three iron ingots at top/left/right around a storage block with a hopper
-below (ADR-030). The copy recipe is a special recipe and is not part of this tag list.
+for chests, workstations or ingots. Extender is a ring of planks in the corners and iron ingots
+on the four edges around a crafting table, yielding 8. I/O Port is the same wooden frame around
+a hopper, yielding 1. Both use `minecraft:planks`, `c:ingots/iron` and either the crafting-table
+or owned hopper tag; neither consumes a storage block (ADR-031). The copy recipe is a special
+recipe and is not part of this tag list.
 
 ## Supported scale and known limits
 

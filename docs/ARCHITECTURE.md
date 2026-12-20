@@ -417,6 +417,9 @@ detail to verify in the I/O boundary spike; no slot ever exposes a stored type o
 > of the six faces: its persisted mode is Ignore (per-face masters decide), On (powered forces
 > all face masters on, unpowered forces them off), or Off (the inverse). Face input/output
 > channels and classification remain authoritative underneath the gate.
+> ADR-031 keeps the per-output-face allowance (`outputSpeed` items per active output tick,
+> `-1` unlimited, still capped by config and internal budgets) and adds a whole-port tick
+> frequency: after an output pass, the next pass waits `outputFrequencyTicks - 1` ticks.
 
 ### Output: only our I/O block chooses what to send
 

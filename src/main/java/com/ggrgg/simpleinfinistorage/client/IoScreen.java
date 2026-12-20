@@ -35,6 +35,7 @@ import org.lwjgl.glfw.GLFW;
  * semantics live outside this client class. The menu also makes JEI render its normal recipe and
  * bookmark overlay. The save action is a square floppy-icon button with a hover tooltip, and a
  * two-line redstone button cycles the whole-port signal response without touching face settings.
+ * Two numeric boxes in the lower-right spare column edit port output speed and tick frequency.
  */
 public final class IoScreen extends AbstractContainerScreen<IoMenu> {
     private static final ResourceLocation BACKGROUND = ResourceLocation.fromNamespaceAndPath(
@@ -58,6 +59,13 @@ public final class IoScreen extends AbstractContainerScreen<IoMenu> {
     private static final int NOTICE_X = 4;
     private static final int NOTICE_Y = 150;
     private static final int NOTICE_WIDTH = 66;
+    private static final int OUTPUT_FIELDS_X = 241;
+    private static final int OUTPUT_FIELD_WIDTH = 62;
+    private static final int OUTPUT_FIELD_HEIGHT = 16;
+    private static final int SPEED_LABEL_Y = 140;
+    private static final int SPEED_FIELD_Y = 150;
+    private static final int FREQUENCY_LABEL_Y = 171;
+    private static final int FREQUENCY_FIELD_Y = 181;
     private static final int SLOT_STEP = 18;
     private static final int TITLE_COLOR = 0x404040;
     private static final int HINT_COLOR = 0x505050;
@@ -74,6 +82,8 @@ public final class IoScreen extends AbstractContainerScreen<IoMenu> {
     private IoPortSettings settings;
     private Direction selectedFace = Direction.UP;
     private EditBox searchBox;
+    private EditBox speedBox;
+    private EditBox frequencyBox;
     private Button faceButton;
     private Button inputButton;
     private Button outputButton;
@@ -177,6 +187,24 @@ public final class IoScreen extends AbstractContainerScreen<IoMenu> {
         });
         addRenderableWidget(searchBox);
 
+        // Numeric output controls live in the narrow lower-right space beside the real inventory.
+        // -1 is meaningful for speed, so only that field permits a minus sign; frequency is a
+        // positive whole number of ticks between whole-port output passes.
+        speedBox = new EditBox(font, leftPos + OUTPUT_FIELDS_X, topPos + SPEED_FIELD_Y,
+                OUTPUT_FIELD_WIDTH, OUTPUT_FIELD_HEIGHT, Component.translatable("io.output.speed"));
+        speedBox.setMaxLength(19);
+        speedBox.setFilter(value -> value.matches("-?\\d*"));
+        speedBox.setValue(Long.toString(settings.outputSpeed));
+        speedBox.setTooltip(Tooltip.create(Component.translatable("io.output.speed.tooltip")));
+        addRenderableWidget(speedBox);
+        frequencyBox = new EditBox(font, leftPos + OUTPUT_FIELDS_X, topPos + FREQUENCY_FIELD_Y,
+                OUTPUT_FIELD_WIDTH, OUTPUT_FIELD_HEIGHT, Component.translatable("io.output.frequency"));
+        frequencyBox.setMaxLength(19);
+        frequencyBox.setFilter(value -> value.matches("\\d*"));
+        frequencyBox.setValue(Long.toString(settings.outputFrequencyTicks));
+        frequencyBox.setTooltip(Tooltip.create(Component.translatable("io.output.frequency.tooltip")));
+        addRenderableWidget(frequencyBox);
+
         Button saveButton = Button.builder(Component.empty(), this::apply)
                 .bounds(leftPos + APPLY_X, topPos + APPLY_Y, APPLY_WIDTH, APPLY_HEIGHT).build();
         saveButton.setTooltip(Tooltip.create(Component.translatable("io.apply")));
@@ -263,8 +291,40 @@ public final class IoScreen extends AbstractContainerScreen<IoMenu> {
         }
     }
 
+    private void reject(String translationKey) {
+        notice = Component.translatable(translationKey).getString();
+        noticeOk = false;
+    }
+
+    /** Reads both numeric boxes; invalid text never sends a packet or mutates saved settings. */
+    private boolean readOutputNumbers() {
+        long speed;
+        long frequency;
+        try {
+            speed = Long.parseLong(speedBox.getValue().trim());
+            frequency = Long.parseLong(frequencyBox.getValue().trim());
+        } catch (NumberFormatException e) {
+            reject("io.notice.invalid_number");
+            return false;
+        }
+        if (speed < -1L) {
+            reject("io.notice.speed_range");
+            return false;
+        }
+        if (frequency < 1L) {
+            reject("io.notice.frequency_range");
+            return false;
+        }
+        settings.outputSpeed = speed;
+        settings.outputFrequencyTicks = frequency;
+        return true;
+    }
+
     /** Serializes the entire six-face settings object, not only the currently selected face. */
     private void apply(Button button) {
+        if (!readOutputNumbers()) {
+            return;
+        }
         try {
             for (String name : IoPortSettings.FACES) {
                 settings.face(name).filter.query();
@@ -331,6 +391,8 @@ public final class IoScreen extends AbstractContainerScreen<IoMenu> {
         }
         gui.drawString(font, Component.translatable("io.search.legend.logic"), RIGHT_X, 119, HINT_COLOR, false);
         gui.drawString(font, Component.translatable("io.search.legend.terms"), RIGHT_X, 128, HINT_COLOR, false);
+        gui.drawString(font, Component.translatable("io.output.speed"), OUTPUT_FIELDS_X, SPEED_LABEL_Y, HINT_COLOR, false);
+        gui.drawString(font, Component.translatable("io.output.frequency"), OUTPUT_FIELDS_X, FREQUENCY_LABEL_Y, HINT_COLOR, false);
         if (!notice.isEmpty()) {
             gui.drawWordWrap(font, Component.literal(notice), NOTICE_X, NOTICE_Y, NOTICE_WIDTH,
                     noticeOk ? OK_COLOR : ERROR_COLOR);
@@ -413,10 +475,12 @@ public final class IoScreen extends AbstractContainerScreen<IoMenu> {
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         int[] ghost = ghostAt(mouseX, mouseY);
         if (ghost != null) {
-            if (searchBox != null && searchBox.isFocused()) {
-                searchBox.setFocused(false);
-                setFocused(null);
+            for (EditBox box : new EditBox[]{searchBox, speedBox, frequencyBox}) {
+                if (box != null && box.isFocused()) {
+                    box.setFocused(false);
+                }
             }
+            setFocused(null);
             if (button == 1) {
                 currentFilter().row(ghost[0]).setSlot(ghost[1], ItemStack.EMPTY);
             } else if (button == 0) {

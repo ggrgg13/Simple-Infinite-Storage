@@ -18,7 +18,7 @@ public final class ModLanguage extends LanguageProvider {
     protected void addTranslations() {
         boolean zh = "zh_cn".equals(locale);
         addBlock(ModBlocks.STORAGE_BLOCK, zh ? "无限存储方块" : "Infinite Storage Block");
-        addBlock(ModBlocks.IO_BLOCK, "Infinite Storage IO Port");
+        addBlock(ModBlocks.IO_BLOCK, zh ? "无限存储输入输出端口" : "Infinite Storage IO Port");
         addBlock(ModBlocks.EXTENDER_BLOCK, zh ? "无限存储扩展方块" : "Infinite Storage Extender");
         add("itemGroup.simple_infinite_storage", zh ? "简单无限存储" : "Simple Infinite Storage");
         add("message.simple_infinite_storage.copy_disabled",
@@ -82,7 +82,7 @@ public final class ModLanguage extends LanguageProvider {
                 zh ? "写入队列暂满，删除未执行。" : "Write queue is busy; deletion was not performed.");
         add("message.simple_infinite_storage.structure_invalid",
                 zh ? "扩展结构无效：需要恰好一个已加载的主存储方块。" : "Invalid extension structure: exactly one loaded main storage block is required.");
-        add("screen.simple_infinite_storage.io_settings", "Infinite Storage IO Port");
+        add("screen.simple_infinite_storage.io_settings", zh ? "无限存储输入输出端口" : "Infinite Storage IO Port");
         add("io.on", zh ? "开" : "On");
         add("io.off", zh ? "关" : "Off");
         add("io.all_on", zh ? "全部开启" : "All on");
@@ -117,6 +117,14 @@ public final class ModLanguage extends LanguageProvider {
         add("io.search.restriction", zh ? "输出文本仅接受 #标签、*物品ID、@模组ID；显示名和 $tooltip 只用于终端搜索。"
                 : "Output text accepts only #tag, *item id and @modid; names and $tooltip are terminal-only.");
         add("io.apply", zh ? "应用并保存" : "Apply & Save");
+        add("io.output.speed", zh ? "输出速度" : "Output speed");
+        add("io.output.frequency", zh ? "输出频率" : "Frequency");
+        add("io.output.speed.tooltip", zh
+                ? "输出速度：每个输出面在每个输出 tick 最多输出的物品数量。\n-1 表示不限速；服务器配置上限和内部预算仍然生效。"
+                : "Output speed: maximum items sent by each output face per output tick.\n-1 = unlimited; server config ceiling and internal budgets still apply.");
+        add("io.output.frequency.tooltip", zh
+                ? "输出频率：整个端口两次输出之间的间隔，单位为 tick。\n1 = 每 tick 输出；20 = 每秒输出一次。"
+                : "Output frequency: ticks between whole-port output passes.\n1 = every tick; 20 = once per second.");
         add("io.redstone.heading", zh ? "红石" : "Redstone");
         add("io.redstone.value.on", zh ? "开" : "On");
         add("io.redstone.value.off", zh ? "关" : "Off");
@@ -133,5 +141,8 @@ public final class ModLanguage extends LanguageProvider {
         add("io.notice.saved", zh ? "已保存全部六个面的设置。" : "Saved settings for all six faces.");
         add("io.notice.invalid", zh ? "设置无效或端口已不存在。" : "Settings invalid or port unavailable.");
         add("io.notice.invalid_selector", zh ? "输出分类无效：%s" : "Invalid output classification: %s");
+        add("io.notice.invalid_number", zh ? "输出速度和输出频率必须是整数。" : "Output speed and output frequency must be whole numbers.");
+        add("io.notice.speed_range", zh ? "输出速度必须为 -1 或不小于 0。" : "Output speed must be -1 or at least 0.");
+        add("io.notice.frequency_range", zh ? "输出频率至少为 1 tick。" : "Output frequency must be at least 1 tick.");
     }
 }

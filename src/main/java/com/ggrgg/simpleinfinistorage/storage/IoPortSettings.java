@@ -13,13 +13,14 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 /**
- * Versioned settings document of one I/O port, stored in its io_ports database row. Version 3
- * stores independent six-face endpoints plus the whole-port redstone response mode. Input has
- * no speed setting: every enabled input face is a passive insert-only endpoint. Output speed
- * remains a port-level safety allowance.
+ * Versioned settings document of one I/O port, stored in its io_ports database row. Version 4
+ * stores independent six-face endpoints, the whole-port redstone response mode, output speed
+ * and the output frequency (ticks between output passes). Input has no speed setting: every
+ * enabled input face is a passive insert-only endpoint.
  */
 public final class IoPortSettings {
-    public static final int FORMAT_VERSION = 3;
+    public static final int FORMAT_VERSION = 4;
+    public static final long DEFAULT_OUTPUT_FREQUENCY_TICKS = 1L;
     public static final List<String> FACES = List.of("up", "down", "north", "east", "south", "west");
     private static final Logger LOGGER = LoggerFactory.getLogger("SimpleInfiniteStorage/IO");
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
@@ -62,6 +63,8 @@ public final class IoPortSettings {
     }
 
     public long outputSpeed = -1L;
+    /** Ticks between whole-port output passes. 1 reproduces the original every-tick loop. */
+    public long outputFrequencyTicks = DEFAULT_OUTPUT_FREQUENCY_TICKS;
     public RedstoneMode redstoneMode = RedstoneMode.IGNORE;
     private final Map<String, FaceSettings> faces = new LinkedHashMap<>();
 
@@ -88,6 +91,7 @@ public final class IoPortSettings {
     public IoPortSettings copy() {
         IoPortSettings copy = new IoPortSettings();
         copy.outputSpeed = outputSpeed;
+        copy.outputFrequencyTicks = outputFrequencyTicks;
         copy.redstoneMode = redstoneMode;
         copy.faces.clear();
         for (Map.Entry<String, FaceSettings> entry : faces.entrySet()) {
@@ -100,6 +104,7 @@ public final class IoPortSettings {
         JsonObject object = new JsonObject();
         object.addProperty("version", FORMAT_VERSION);
         object.addProperty("outputSpeed", outputSpeed);
+        object.addProperty("outputFrequencyTicks", outputFrequencyTicks);
         object.addProperty("redstoneMode", redstoneMode.id());
         JsonObject result = new JsonObject();
         for (Map.Entry<String, FaceSettings> entry : faces.entrySet()) {
@@ -125,6 +130,19 @@ public final class IoPortSettings {
         settings.outputSpeed = longValue(object, "outputSpeed", -1L);
         if (settings.outputSpeed < -1L) {
             throw new IllegalArgumentException("output speed must be -1 or non-negative");
+        }
+        if (version >= 4) {
+            if (!object.has("outputFrequencyTicks") || object.get("outputFrequencyTicks").isJsonNull()) {
+                throw new IllegalArgumentException("outputFrequencyTicks is required in version " + version);
+            }
+            try {
+                settings.outputFrequencyTicks = object.get("outputFrequencyTicks").getAsLong();
+            } catch (RuntimeException e) {
+                throw new IllegalArgumentException("invalid outputFrequencyTicks: " + e.getMessage(), e);
+            }
+            if (settings.outputFrequencyTicks < 1L) {
+                throw new IllegalArgumentException("output frequency must be at least 1 tick");
+            }
         }
         if (object.has("faces")) {
             JsonObject facesObject = object.getAsJsonObject("faces");
