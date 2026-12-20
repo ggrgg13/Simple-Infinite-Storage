@@ -797,3 +797,19 @@ rendering and a scrollbar instead of pages.
 remainders, repeated shift-craft, grid shift-return, and close fallback; geometry tests cover
 the compact layout, fixed 63-row viewport, scrollbar thumb/drag math and wheel clamping.
 Live in-game layout/crafting hand-testing is intentionally left primarily to the maintainer.
+
+### ADR-027 amendment — responsive rows, row scrolling and per-block preferences
+
+Maintainer GUI-scale-4 feedback showed fixed seven rows overflow a short logical screen. The
+viewport now chooses 1–12 visible rows from the actual logical screen height (`rowsForScreenHeight`)
+and negotiates that count with the server, which rebuilds the menu/slot positions with matching
+generated per-row textures. Bottom bevel padding is included in the fit calculation.
+Scrolling is measured in whole visual rows of nine items, not individual entries. The wheel is
+consumed only over the item-free scrollbar; over item/inventory slots it is passed to vanilla
+and third-party gesture mods. Item tooltips are explicitly rendered after the container.
+`Clear grid` moved beside crafting. Rail toggles `F` (auto-focus search, default off) and `R`
+(storage-first crafting auto-refill, shift-craft capped at one normal result stack) plus sort
+mode/direction are stored per main storage block entity. Search input intercepts all keys
+except Escape while focused, releases focus on outside click and Enter. Sort tooltips were
+shortened. Auto-test suite at this amendment: 53 green; the new interactive combinations still
+need maintainer client verification.
