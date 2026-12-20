@@ -171,6 +171,34 @@ Consequence: the terminal must expose a genuine vanilla menu and slots (ADR-026)
 parallel gesture implementation on a plain screen. Actual third-party runtime compatibility
 remains an open verification item.
 
+### Recipe-viewer source and API pins (ADR-036)
+
+- **EMI** — official repository <https://github.com/emilyploszaj/emi>; the shared reference
+  checkout is branch `1.21` at `bb8caa4c6fc113df70a53717fd520c09786d2234` (version `1.1.24` in
+  its properties). The build compiles against the official published API artifact
+  `dev.emi:emi-neoforge:1.1.22+1.21.1:api` (already cached from AE2's own optional integration).
+  Source inspection confirmed `@EmiEntrypoint` plugin discovery on NeoForge,
+  `EmiRegistry.addRecipeHandler(MenuType, EmiRecipeHandler)`, the fill-button context type and
+  `EmiRecipe.getBackingRecipe()`. Modrinth reports over 32 million downloads for the official
+  project.
+- **Roughly Enough Items (REI)** — official repository
+  <https://github.com/shedaniel/RoughlyEnoughItems>, publisher `shedaniel`, official Maven
+  `https://maven.shedaniel.me`; Modrinth project `rei` reports over 28 million downloads. The
+  optional compile dependency is `me.shedaniel:RoughlyEnoughItems-neoforge:16.0.729`, the same
+  release line AE2 uses for its optional bridge. Binary and sources jars were inspected only
+  from the official Maven into a temporary folder outside the repository. Source inspection
+  confirmed `@REIPluginClient`, `REIClientPlugin.registerTransferHandlers`, the `TransferHandler`
+  context/result contract, the built-in category id `minecraft:plugins/crafting` and
+  `Display.getDisplayLocation()` for the data-pack recipe id.
+- **NEI** — the original NotEnoughItems line does not publish for NeoForge 1.21.1. A third-party
+  “Unoffical NEI rewrite” exists on CurseForge, but its corresponding GitHub repository
+  `IambdaA/NEI-Rewrite` had single-digit stars and was not verified as a canonical,
+  widely-adopted target; it is therefore not treated as an official compatibility target here.
+  No third-party fork sources were copied or integrated.
+
+Only public viewer APIs are called; no viewer implementation, assets or recipes are copied.
+JEI, EMI and REI remain independent optional dependencies.
+
 ## Open verification items
 
 - NeoForge 1.21.1 capability registration details and the exact item-handler contract text

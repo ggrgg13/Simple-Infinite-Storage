@@ -62,7 +62,7 @@ commit generated output, dev runs, database files or a broken build. Do not push
 
 The storage engine, main block terminal/crafting, administration commands and copying recipe,
 I/O port with built-in selectors, and Extender structure logic are implemented. The JUnit and
-embedded-server integration suite is green (74 tests). The terminal now uses a compact
+embedded-server integration suite is green (75 tests). The terminal now uses a compact
 caption-free vanilla container UI with a real 3x3 crafting grid, screen-height-adaptive
 scrollable viewport (1–12 rows), row scrolling and per-block preferences (ADR-027); ghost
 crafting is removed. Shaped recipes are
@@ -108,6 +108,12 @@ scan. Search-based output faces pause when a record has more than
 `automation.maxSearchableTypes` distinct stored types (default 10000; `-1` disables; exactly
 the limit is still allowed). Input, terminals, crafting and JEI remain available, and direct
 exact extraction continues above the limit. A pause or resume is logged once per output face.
+ADR-036 adds native optional crafting recipe transfer for the terminal in EMI and REI alongside
+JEI. All three viewers send only the session id and bounded recipe id to the unchanged server
+planner; JEI, EMI and REI are compileOnly APIs and are neither bundled nor required. EMI and
+REI adapters cover the explicit recipe fill button for vanilla crafting recipes; the existing
+I/O ghost dragging remains JEI-only. Original NEI has no NeoForge 1.21.1 release, so no native
+adapter is provided for it or for an unverified third-party rewrite.
 
 Build/test through `mc_gradle`/the committed wrapper — never a system Gradle. `build` also runs
 tests; `runData` regenerates `src/generated/resources`; `engineBench` runs the standalone
@@ -122,12 +128,13 @@ canonical keys) are separate axes and must not follow a mod version bump. Final 
 
 | Component | Planned |
 |---|---|
-| Mod release | `mod_version=0.1.0` in `gradle.properties`; all packaged release metadata follows it |
+| Mod release | `mod_version=1.21.1-0.1.0` in `gradle.properties`; all packaged release metadata follows it |
 | Minecraft / NeoForge | 1.21.1 / 21.1.249 |
 | ModDevGradle | `net.neoforged.moddev` 2.0.144 |
 | Gradle wrapper / Java | 9.2.1 / 21 (JDK 21.0.10 used for verification) |
 | Metadata | `neoforge.mods.toml`, explicitly declaring `modLoader="javafml"` and `loaderVersion` (required on 1.21.1) |
 | SQLite | `org.xerial:sqlite-jdbc:3.55.0.0`, `jarJar` bundles it (release jar ~12.6 MB) |
+| Optional viewer APIs | JEI `19.76.1.484`, EMI `1.1.22+1.21.1` API, REI `16.0.729`, all `compileOnly` and never bundled |
 
 Do not upgrade wrapper, plugin or loader as a side effect; version moves are roadmap items.
 For 1.21.1 dev runs, non-mod libraries need `additionalRuntimeClasspath`; ModDevGradle creates

@@ -6,7 +6,6 @@ import java.util.Optional;
 
 import com.ggrgg.simpleinfinistorage.SimpleInfiniteStorage;
 import com.ggrgg.simpleinfinistorage.client.IoScreen;
-import com.ggrgg.simpleinfinistorage.network.TerminalPayloads;
 import com.ggrgg.simpleinfinistorage.registry.ModMenus;
 import com.ggrgg.simpleinfinistorage.runtime.terminal.TerminalMenu;
 import com.ggrgg.simpleinfinistorage.storage.OutputClassification;
@@ -29,7 +28,6 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
  * Optional JEI bridge. Only loaded by JEI itself; absence of JEI simply removes the recipe
@@ -101,7 +99,7 @@ public final class JeiIoPlugin implements IModPlugin {
         }
 
         private static void request(TerminalMenu menu, RecipeHolder<CraftingRecipe> recipe) {
-            PacketDistributor.sendToServer(new TerminalPayloads.RecipeTransfer(menu.sessionId(), recipe.id()));
+            RecipeViewerRequests.send(menu, recipe.id());
         }
     }
 

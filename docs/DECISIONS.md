@@ -1349,3 +1349,69 @@ still accepts 16 lapis through the real capability. Replacing that rule with one
 ghost stack immediately extracts all 64 iron on the direct path above the limit. The test run
 logged the search face pausing at six stored types and restored the original configured value
 afterward.
+
+## ADR-036 · Native optional EMI and REI recipe transfer and full release version
+
+**Status:** Accepted and implemented (maintainer request, 2026-12). Extends ADR-032 and
+ADR-033 without changing their server authority, priority or safety rules.
+
+**Release identity.** `mod_version` is now the full artifact version `1.21.1-0.1.0`, still
+edited only in `gradle.properties`. The single-source pipeline from ADR-034 therefore produces
+`simple_infinite_storage-1.21.1-0.1.0.jar`, manifest `Implementation-Version` and embedded
+NeoForge metadata `version="1.21.1-0.1.0"` together; `verifyModVersion` checks all three.
+The maintainer-authored root README and initial CHANGELOG were committed unchanged first as
+`805fea0`; the changelog heading was then corrected from `## #` to `##` for the full version.
+
+**Reference selection.** Only established publishers were used: the official EMI API and
+repository (`emilyploszaj`, over 32 million Modrinth downloads) and the official REI API and
+Maven (`shedaniel`, over 28 million Modrinth downloads). REI `16.0.729` is the same release
+line AE2 uses. Original NEI has no NeoForge 1.21.1 release. A third-party “Unoffical NEI
+rewrite” repository was found with negligible public adoption; it was not cloned, integrated
+or advertised as a supported native target. No viewer source or assets are copied.
+
+**Shared protocol.** `RecipeViewerRequests` is the one packet boundary for JEI, EMI and REI.
+It accepts a terminal session id and a non-null recipe id whose string form is at most 256
+characters, then sends the existing `TerminalPayloads.RecipeTransfer`. No viewer adapter sends
+stacks, inventory contents, storage rows or selector data. The server still validates session,
+menu, READY record and an actual `CraftingRecipe` in the live recipe manager, then uses the same
+planner: existing grid safely returned, real player inventory first, stored plain variants
+before special variants, at most 1024 stored candidate entries for named item ids, cold-key
+asynchronous prefetch with safe retry, and real `Ingredient.test`. A click is one recipe fill,
+not a max-craft batch. Missing ingredients remain empty and partial fill remains allowed.
+
+**EMI adapter.** `EmiIoPlugin` is annotated `@EmiEntrypoint`, EMI's documented NeoForge plugin
+discovery mechanism, and registers a typed `EmiRecipeHandler<TerminalMenu>` for
+`ModMenus.TERMINAL`. It supports only the vanilla crafting category with a non-null backing
+`RecipeHolder` whose value is a `CraftingRecipe`, and always exposes the fill button for such
+recipes. `canCraft` and `craft` accept only the explicit `FILL_BUTTON` context, so clicking
+the recipe's fill button sends the request. Sidebar `CRAFTABLE`/instant-craft and destination
+shortcuts are intentionally not claimed. Its local `EmiPlayerInventory` is empty because the
+server resolves storage supply on click; returning true from `canCraft` enables partial fills
+without requiring the client to know warehouse contents.
+
+**REI adapter.** `ReiIoPlugin` is annotated `@REIPluginClient` and implements
+`REIClientPlugin.registerTransferHandlers` with a `TransferHandler`. A context is applicable
+only for a `TerminalMenu` showing REI's built-in crafting category
+`minecraft:plugins/crafting` with a data-pack display location (recipe id). Preview returns a
+successful blocking result, enabling the fill button without client-side ingredient checks.
+An actual transfer sends the same bounded request through `RecipeViewerRequests`; REI's
+`TransferHandler` contract explicitly requires client handlers to sync to the server.
+
+**Optionality and scope.** `emi_version=1.1.22+1.21.1` (API classifier) and
+`rei_version=16.0.729` are `compileOnly` dependencies from their official repositories and are
+never bundled, jar-in-jarred or needed at startup. Tests run without either viewer installed,
+confirming absence does not load adapter classes or break the base mod. The adapters cover
+terminal crafting recipe transfer only. JEI's existing optional I/O ghost dragging is
+unchanged; EMI/REI do not get ghost dragging from this change. Recipe-book automation,
+instant craft-from-sidebar and third-party NEI forks remain outside this decision.
+
+**Verification.** The exact official APIs compile cleanly with no new compiler warnings.
+Bytecode inspection confirmed EMI's class-level `@EmiEntrypoint` annotation and REI's
+runtime-retained `@REIPluginClient` annotation are emitted on the public plugin classes.
+`RecipeViewerRequestsTest` verifies the shared payload carries the exact session id and recipe
+id and rejects missing or over-256-character ids. The full suite passes **75 tests**, zero
+failures/errors/skips, both with the adapters compiled and without viewer runtime jars on the
+test runtime. `verifyModVersion` passes for the new `1.21.1-0.1.0` artifact name, manifest and
+embedded metadata. Live graphical button clicks in EMI-only and REI-only clients were not
+performed in this pass; source-level API conformance and optional loading are verified as
+above.

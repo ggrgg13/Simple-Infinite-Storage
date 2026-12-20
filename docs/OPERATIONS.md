@@ -156,6 +156,20 @@ Terminal controls (vanilla container screen, ADR-026):
 - Player inventory slots use vanilla pickup/split/swap/drop/drag. Number keys, Q and other
   non-listed gestures on storage rows are intentionally ignored, matching AE2's network slots.
 
+### Optional recipe viewers
+
+The terminal's real crafting grid accepts recipe transfer from JEI `19.76.1.484`, EMI
+`1.1.22+1.21.1` (built against its API artifact), and REI `16.0.729`. Each is an optional
+`compileOnly` integration; none is bundled or required, and the mod works with any one viewer
+or none. All three send only the terminal session id and recipe id to the same server-side
+planner, so player inventory priority, plain-before-special storage supply, cold-key waiting,
+the 1024 stored-variant bound and real-grid crafting are identical across viewers. Missing
+ingredients leave cells empty, and the button remains usable for partial filling. EMI/REI
+integration handles the explicit fill button for vanilla crafting recipes; instantaneous
+craft-from-sidebar semantics and recipe-book automation are not implemented. JEI additionally
+keeps its optional I/O ghost-drag source. Official NEI has no NeoForge 1.21.1 release; no
+dedicated adapter is shipped for legacy NEI or third-party rewrites.
+
 ## Recipe tags
 
 Every shaped recipe ingredient is a tag (ADR-025): `c:chests`,

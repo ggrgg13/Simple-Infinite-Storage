@@ -13,7 +13,7 @@ limits, measurements, plans and the history of decisions.
 **Implemented, under verification and hardening (2026-12).** The NeoForge 1.21.1 project,
 storage engine, compact terminal with a real vanilla crafting grid, commands/copying, I/O port
 with built-in selectors, and Extender structure logic exist under `src/`. Unit and
-embedded-server integration tests pass (74 tests); the release jar bundles SQLite, started a
+embedded-server integration tests pass (75 tests); the release jar bundles SQLite, started a
 real installed NeoForge server on Windows, the earlier terminal pass was exercised in the
 graphical Prism client, and the new compact real-crafting UI was observed rendering there
 (ADR-026/027). Shaped recipes are tag-driven (ADR-025). Twenty-one of 42
@@ -28,6 +28,9 @@ checks the jar filename, manifest and embedded NeoForge metadata for agreement (
 I/O output now distinguishes direct exact extraction from search: above the configured
 `automation.maxSearchableTypes` limit only search-based faces pause, while input and exact
 whitelist extraction continue (ADR-035).
+Optional terminal crafting recipe transfer now supports the mainstream NeoForge 1.21.1 recipe
+viewers JEI, EMI and REI through their official compile-only APIs; none is bundled or required
+(ADR-036). The release version is `1.21.1-0.1.0`.
 
 ## Contents
 

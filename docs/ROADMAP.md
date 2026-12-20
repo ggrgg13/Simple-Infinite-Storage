@@ -749,7 +749,9 @@ Ideas deliberately **not** committed. Each needs its own decision before work st
   wireless terminals.
 - Native AE2/RS readable network adapters are **not planned**: exposing stored contents for
   those mods to enumerate would contradict ADR-022. They would require an explicit reversal.
-- Recipe-viewer (JEI/EMI) transfer integration, recipe book support, favourite/pinned items.
+- Recipe-viewer transfer integration for JEI, EMI and REI is implemented as optional
+  compile-only bridges (ADR-036); recipe book support and favourite/pinned items remain
+  deferred. Original NEI has no NeoForge 1.21.1 release and is not a native target.
 - Import/export or scheduled backup commands, storage statistics, Prometheus-style metrics.
 - Port to other Minecraft lines; database schema migration and a new reference audit required.
 
