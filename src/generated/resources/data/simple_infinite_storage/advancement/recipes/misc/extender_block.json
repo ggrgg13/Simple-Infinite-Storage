@@ -5,7 +5,7 @@
       "conditions": {
         "items": [
           {
-            "items": "simple_infinite_storage:storage_block"
+            "items": "#simple_infinite_storage:storage_blocks"
           }
         ]
       },

@@ -1,0 +1,143 @@
+package com.ggrgg.simpleinfinistorage.runtime;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+
+import com.ggrgg.simpleinfinistorage.registry.ModBlocks;
+import com.ggrgg.simpleinfinistorage.registry.ModTags;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.CraftingInput;
+import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.RecipeType;
+import net.minecraft.world.item.crafting.CraftingRecipe;
+import net.neoforged.neoforge.common.Tags;
+import net.neoforged.testframework.junit.EphemeralTestServerProvider;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+
+@ExtendWith(EphemeralTestServerProvider.class)
+class RecipeTagsIntegrationTest {
+    private static <T> T onServer(MinecraftServer server, Callable<T> action) throws Exception {
+        CompletableFuture<T> future = new CompletableFuture<>();
+        server.execute(() -> {
+            try {
+                if (server.overworld() == null) {
+                    var method = MinecraftServer.class.getDeclaredMethod("loadLevel");
+                    method.setAccessible(true);
+                    method.invoke(server);
+                }
+                future.complete(action.call());
+            } catch (Throwable t) {
+                future.completeExceptionally(t);
+            }
+        });
+        return future.get(20, TimeUnit.SECONDS);
+    }
+
+    private static String resource(String path) throws Exception {
+        try (InputStream stream = RecipeTagsIntegrationTest.class.getClassLoader().getResourceAsStream(path)) {
+            assertNotNull(stream, "missing generated resource " + path);
+            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    @Test
+    void everyIngredientOfEveryShapedRecipeIsATag() throws Exception {
+        for (String recipe : List.of("storage_block", "io_block", "extender_block")) {
+            JsonObject json = JsonParser.parseString(resource(
+                    "data/simple_infinite_storage/recipe/" + recipe + ".json")).getAsJsonObject();
+            JsonObject keys = json.getAsJsonObject("key");
+            assertFalse(keys.entrySet().isEmpty(), recipe + " must have ingredients");
+            for (var entry : keys.entrySet()) {
+                JsonObject ingredient = entry.getValue().getAsJsonObject();
+                assertTrue(ingredient.has("tag"), recipe + " ingredient " + entry.getKey() + " must be a tag");
+                assertFalse(ingredient.has("item"), recipe + " ingredient " + entry.getKey() + " must not be an item");
+            }
+        }
+    }
+
+    @Test
+    void ownedTagsProvideDefaultsForVanillaAndCanBeExtendedByPacks(MinecraftServer server) throws Exception {
+        assertTrue(onServer(server, () -> new ItemStack(Items.HOPPER).is(ModTags.Items.HOPPERS)));
+        assertTrue(onServer(server, () -> new ItemStack(ModBlocks.STORAGE_ITEM.get()).is(ModTags.Items.STORAGE_BLOCKS)));
+        assertTrue(onServer(server, () -> new ItemStack(Items.CHEST).is(Tags.Items.CHESTS)));
+        assertTrue(onServer(server, () -> new ItemStack(Items.TRAPPED_CHEST).is(Tags.Items.CHESTS)));
+        // 1.21.1 has no second vanilla workstation; modded tables join the shared c: tag.
+        assertTrue(onServer(server, () -> new ItemStack(Items.CRAFTING_TABLE).is(
+                Tags.Items.PLAYER_WORKSTATIONS_CRAFTING_TABLES)));
+        assertTrue(onServer(server, () -> new ItemStack(Items.IRON_INGOT).is(Tags.Items.INGOTS_IRON)));
+        assertTrue(onServer(server, () -> new ItemStack(Items.REDSTONE).is(Tags.Items.DUSTS_REDSTONE)));
+    }
+
+    @Test
+    void storageRecipeAcceptsAlternativeTaggedChestsAtRuntime(MinecraftServer server) throws Exception {
+        ItemStack alternativeChest = new ItemStack(Items.TRAPPED_CHEST);
+        ItemStack table = new ItemStack(Items.CRAFTING_TABLE);
+        List<ItemStack> grid = new ArrayList<>(List.of(
+                alternativeChest, alternativeChest.copy(), alternativeChest.copy(),
+                alternativeChest.copy(), table, alternativeChest.copy(),
+                alternativeChest.copy(), alternativeChest.copy(), alternativeChest.copy()));
+        CraftingInput input = CraftingInput.of(3, 3, grid);
+        ItemStack result = onServer(server, () -> {
+            RecipeHolder<CraftingRecipe> holder = server.getRecipeManager()
+                    .getRecipeFor(RecipeType.CRAFTING, input, server.overworld()).orElse(null);
+            return holder == null ? ItemStack.EMPTY : holder.value().assemble(input, server.registryAccess());
+        });
+        assertTrue(result.is(ModBlocks.STORAGE_ITEM.get()), "expected storage block, got " + result);
+
+        // The oak default recipe still works through the same c:chests and c:player_workstations tags.
+        grid.replaceAll(stack -> new ItemStack(Items.CHEST));
+        grid.set(4, new ItemStack(Items.CRAFTING_TABLE));
+        CraftingInput oakInput = CraftingInput.of(3, 3, grid);
+        ItemStack oakResult = onServer(server, () -> {
+            RecipeHolder<CraftingRecipe> holder = server.getRecipeManager()
+                    .getRecipeFor(RecipeType.CRAFTING, oakInput, server.overworld()).orElse(null);
+            return holder == null ? ItemStack.EMPTY : holder.value().assemble(oakInput, server.registryAccess());
+        });
+        assertTrue(oakResult.is(ModBlocks.STORAGE_ITEM.get()), "expected storage block, got " + oakResult);
+    }
+
+    @Test
+    void ioAndExtenderRecipesStillResolveToTheirExpectedOutputs(MinecraftServer server) throws Exception {
+        List<ItemStack> ioGrid = new ArrayList<>(List.of(
+                ItemStack.EMPTY, new ItemStack(Items.IRON_INGOT), ItemStack.EMPTY,
+                new ItemStack(Items.IRON_INGOT), new ItemStack(Items.HOPPER), new ItemStack(Items.IRON_INGOT),
+                ItemStack.EMPTY, new ItemStack(Items.REDSTONE), ItemStack.EMPTY));
+        CraftingInput ioInput = CraftingInput.of(3, 3, ioGrid);
+        ItemStack ioResult = onServer(server, () -> {
+            RecipeHolder<CraftingRecipe> holder = server.getRecipeManager()
+                    .getRecipeFor(RecipeType.CRAFTING, ioInput, server.overworld()).orElse(null);
+            return holder == null ? ItemStack.EMPTY : holder.value().assemble(ioInput, server.registryAccess());
+        });
+        assertTrue(ioResult.is(ModBlocks.IO_ITEM.get()), "expected I/O port, got " + ioResult);
+
+        List<ItemStack> extenderGrid = new ArrayList<>(List.of(
+                ItemStack.EMPTY, new ItemStack(Items.IRON_INGOT), ItemStack.EMPTY,
+                new ItemStack(Items.IRON_INGOT), new ItemStack(ModBlocks.STORAGE_ITEM.get()), new ItemStack(Items.IRON_INGOT),
+                ItemStack.EMPTY, new ItemStack(Items.IRON_INGOT), ItemStack.EMPTY));
+        CraftingInput extenderInput = CraftingInput.of(3, 3, extenderGrid);
+        ItemStack extenderResult = onServer(server, () -> {
+            RecipeHolder<CraftingRecipe> holder = server.getRecipeManager()
+                    .getRecipeFor(RecipeType.CRAFTING, extenderInput, server.overworld()).orElse(null);
+            return holder == null ? ItemStack.EMPTY : holder.value().assemble(extenderInput, server.registryAccess());
+        });
+        assertTrue(extenderResult.is(ModBlocks.EXTENDER_ITEM.get()), "expected extender, got " + extenderResult);
+        assertEquals(2, extenderResult.getCount());
+    }
+}
