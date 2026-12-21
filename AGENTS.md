@@ -44,11 +44,15 @@ to verify. Fix incorrect assumptions in docs or comments as part of the same cha
 - During planning do not implement undecided things. If evidence invalidates an accepted
   decision, tell me before changing course.
 
-### `README.md` is mine
+### `README.md` and `CHANGELOG.md` are mine
 
-Never create or edit the repository-root `README.md`, not even a typo. If it needs a change,
-tell me. Do not point other files at README sections. Agent-owned docs are `docs/` and this
-file.
+Never create or edit the repository-root `README.md` or `CHANGELOG.md`, not even a typo. If
+either needs a change, tell me. Do not point other files at README sections. Agent-owned docs
+are `docs/` and this file. This ownership restriction prevents agent edits; it does not leave
+the maintainer's changes out of version control. When the maintainer has already modified
+either file in the worktree, include those existing changes unchanged in the same commit as
+the related agent work. Do not make a separate commit just for the maintainer's README or
+CHANGELOG edits, and do not stage them until that task commit is ready.
 
 ### Commit at every milestone
 
