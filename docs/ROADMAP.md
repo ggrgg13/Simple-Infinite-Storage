@@ -16,7 +16,7 @@ index. Newly discovered engineering gaps Q-18/Q-19 are recorded there as open.
 |---|---|---|---|---|
 | 0 | Planning baseline | 4 | 4 | **Done** |
 | 1 | Feasibility spikes & decisions | 4 | 2 | In progress — packaging/scale/crash and identity pass; Linux run and real-pipe breadth open |
-| 2 | Scaffold & walking skeleton | 4 | 3 | In progress — build/assets/lifecycle pass; formal game-test tier and CI unverified |
+| 2 | Scaffold & walking skeleton | 4 | 3 | In progress — build/assets/lifecycle pass; GitHub Actions build/tests green; deliberate red-run acceptance open |
 | 3 | Storage engine core | 7 | 5 | In progress — core/persistence/lifecycle/measured baseline pass; broader adversarial and block-burst stress open |
 | 4 | Main block interface & crafting | 4 | 0 | Implemented; protocol/live UI/batch/race acceptance tests open |
 | 5 | Records, commands & copying | 4 | 3 | Admin list/inspect/give/delete pass on live dispatcher; copy-burst link to ENG-07 open |
@@ -223,7 +223,7 @@ inventory enters NBT. Copying and full commands come in Phase 5.
 or counts; creative break does not delete the record.
 
 ### SKL-04 · Test tiers and CI harness — **M**
-- [ ] **Status** — todo (two local tiers green; GitHub Actions workflow added but not yet observed running in CI)
+- [ ] **Status** — todo (two local tiers green; GitHub Actions build and tests passed on Ubuntu after restoring `gradlew`'s executable bit, run 51366132818; deliberately breaking an assertion to prove CI turns red remains unverified)
 
 Set up the two automated tiers the maintainer's other mod uses: plain JUnit unit tests for
 engine/serialisation logic, and headless game tests for anything needing a level. Wire both
