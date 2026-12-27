@@ -1859,3 +1859,37 @@ the project rule, and no agent edit touches either root file.
 
 **Verification.** Full `build` passes 87 tests with the 0.2.0 jar name, manifest and embedded
 metadata verified by `verifyModVersion`.
+
+## ADR-046 · Trim bundled SQLite native libraries for smaller release jars
+
+**Status:** Accepted and implemented (maintainer asked why the jar is ~12 MB and whether it
+can be reduced, 2026-12).
+
+**Cause.** The mod's own classes and assets total only about 0.36 MB compressed. The remaining
+~12.6 MB is the embedded `sqlite-jdbc-3.55.0.0.jar`, which itself contains native SQLite
+libraries for 20 OS/architecture combinations (Windows x86/x86_64/armv7/aarch64, macOS
+x86_64/aarch64, Linux x86/x86_64/arm/armv6/armv7/aarch64/ppc64/riscv64, Linux-Musl
+x86/x86_64/aarch64 and FreeBSD x86/x86_64/aarch64). Each compressed native is roughly
+0.53-0.71 MB, so unused embedded/legacy platforms dominate the download.
+
+**Decision.** Keep SQLite embedded (no external/system-driver requirement and no runtime
+download) but post-process the output of the normal `jar` task: inside the nested SQLite jar,
+retain only the desktop platforms relevant to Minecraft/NeoForge: Windows x86_64/aarch64,
+macOS x86_64/aarch64, Linux x86_64/aarch64 and Linux-Musl x86_64 (seven libraries). All
+SQLite Java classes, service metadata, manifest and the nested jar path are unchanged. The
+`jar` task declares the platform list as an input so changing it re-runs trimming. Custom
+distributions can override the list with `-PsqliteNativePlatforms=Windows/x86_64,Mac/aarch64`
+and may add back FreeBSD or 32-bit platforms; an empty or malformed list fails the build.
+
+**Result.** Release jar falls from about 12.78 MB to about 5.05 MB (5,046,455 bytes in the
+final rebuilt artifact, ~60.5% smaller), with the nested SQLite jar ~4.64 MB and seven native
+libraries. The database format, SQLite
+version 3.55.0.0, storage semantics and mod code are unchanged.
+
+**Verification.** `mc_gradle build` passes all 87 tests and `verifyModVersion` with the
+trimmed 0.2.0 artifact. The nested jar was inspected to contain the SQLite loader classes,
+manifest and exactly the seven allowed native paths. A standalone Java runtime smoke test
+using only the extracted trimmed nested jar on Windows x86_64 created a SQLite database,
+inserted/queried a row, reported SQLite 3.55.0 and `PRAGMA journal_mode=WAL` returned `wal`.
+Other kept platforms were not executed on this machine; the original upstream native
+libraries for those paths are preserved unchanged.

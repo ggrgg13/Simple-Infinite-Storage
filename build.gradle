@@ -134,6 +134,100 @@ jar {
     }
 }
 
+// sqlite-jdbc bundles native libraries for every desktop and embedded platform it supports, which
+// makes the unfiltered mod jar about 12.6 MB. Keep only the platforms Minecraft/NeoForge desktop
+// players realistically use; override -PsqliteNativePlatforms=Windows/x86_64,Mac/aarch64 (etc.)
+// when a custom distribution needs a different set. The nested jar metadata and SQLite classes stay
+// untouched, so the driver loads the matching bundled library exactly as before.
+def defaultSqlitePlatforms = [
+        'Windows/x86_64',
+        'Windows/aarch64',
+        'Mac/x86_64',
+        'Mac/aarch64',
+        'Linux/x86_64',
+        'Linux/aarch64',
+        'Linux-Musl/x86_64'
+]
+def configuredSqlitePlatforms = providers.gradleProperty('sqliteNativePlatforms')
+        .orElse(defaultSqlitePlatforms.join(','))
+        .get()
+def sqlitePlatforms = configuredSqlitePlatforms.split(',').collect { it.trim() }.findAll { !it.isEmpty() }
+if (sqlitePlatforms.isEmpty()) {
+    throw new GradleException('sqliteNativePlatforms must list at least one OS/arch directory')
+}
+sqlitePlatforms.each { platform ->
+    if (!(platform ==~ /[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+/)) {
+        throw new GradleException("Invalid sqliteNativePlatforms entry: ${platform}")
+    }
+}
+def sqliteJarJarEntry = "META-INF/jarjar/sqlite-jdbc-${sqlite_version}.jar"
+
+tasks.named('jar') {
+    inputs.property('sqliteNativePlatforms', sqlitePlatforms.join(','))
+    doLast {
+        def archiveFile = archiveFile.get().asFile
+        if (!archiveFile.isFile()) {
+            throw new GradleException("Cannot trim SQLite natives: missing jar ${archiveFile}")
+        }
+        byte[] nestedBytes
+        new java.util.zip.ZipFile(archiveFile).withCloseable { outer ->
+            def nestedEntry = outer.getEntry(sqliteJarJarEntry)
+            if (nestedEntry == null) {
+                throw new GradleException("Cannot trim SQLite natives: missing ${sqliteJarJarEntry}")
+            }
+            nestedBytes = outer.getInputStream(nestedEntry).bytes
+        }
+        def filteredNested = new ByteArrayOutputStream()
+        new java.util.zip.ZipOutputStream(filteredNested).withCloseable { zos ->
+            new java.util.zip.ZipInputStream(new ByteArrayInputStream(nestedBytes)).withCloseable { zis ->
+                def entry
+                while ((entry = zis.nextEntry) != null) {
+                    def name = entry.name
+                    boolean keep
+                    if (name.startsWith('org/sqlite/native/')) {
+                        keep = !name.endsWith('/') && sqlitePlatforms.any { platform ->
+                            name.startsWith("org/sqlite/native/${platform}/")
+                        }
+                    } else {
+                        keep = true
+                    }
+                    if (keep) {
+                        zos.putNextEntry(new java.util.zip.ZipEntry(name))
+                        if (!entry.isDirectory()) {
+                            zis.transferTo(zos)
+                        }
+                        zos.closeEntry()
+                    }
+                }
+            }
+        }
+        def tempFile = new File(archiveFile.parentFile, archiveFile.name + '.trim.tmp')
+        try {
+            new java.util.zip.ZipOutputStream(new FileOutputStream(tempFile)).withCloseable { zos ->
+                new java.util.zip.ZipFile(archiveFile).withCloseable { outer ->
+                    outer.entries().each { entry ->
+                        if (entry.name != sqliteJarJarEntry) {
+                            zos.putNextEntry(new java.util.zip.ZipEntry(entry.name))
+                            if (!entry.isDirectory()) {
+                                outer.getInputStream(entry).transferTo(zos)
+                            }
+                            zos.closeEntry()
+                        }
+                    }
+                }
+                zos.putNextEntry(new java.util.zip.ZipEntry(sqliteJarJarEntry))
+                zos.write(filteredNested.toByteArray())
+                zos.closeEntry()
+            }
+            java.nio.file.Files.move(tempFile.toPath(), archiveFile.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        } catch (Throwable failure) {
+            tempFile.delete()
+            throw failure
+        }
+    }
+}
+
 // Version updates are not complete unless the packaged artifact agrees with the single source.
 // Run automatically as part of check/build, after the jar has been assembled.
 tasks.register('verifyModVersion') {

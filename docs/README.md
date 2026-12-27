@@ -47,6 +47,9 @@ coalesced full query for membership or amount-sort changes. ADR-044 closes I/O c
 edge cases: refused refunds wait in a service-level retry queue that pauses new output, and
 partial foreign inserts that throw or return malformed remainders are reconciled from target
 counts before refunding.
+ADR-046 trims SQLite JDBC's bundled native libraries to seven desktop platforms, reducing the
+release jar from about 12.78 MB to about 5.05 MB while keeping the SQLite driver, metadata and
+database format unchanged; the allowlist is overridable with `-PsqliteNativePlatforms`.
 Optional terminal crafting recipe transfer now supports the mainstream NeoForge 1.21.1 recipe
 viewers JEI, EMI and REI through their official compile-only APIs; none is bundled or required
 (ADR-036). The release version is `1.21.1-0.2.0`.
