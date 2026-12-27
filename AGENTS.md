@@ -50,10 +50,20 @@ to verify. Fix incorrect assumptions in docs or comments as part of the same cha
 Never create or edit the repository-root `README.md` or `CHANGELOG.md`, not even a typo. If
 either needs a change, tell me. Do not point other files at README sections. Agent-owned docs
 are `docs/` and this file. This ownership restriction prevents agent edits; it does not leave
-the maintainer's changes out of version control. When the maintainer has already modified
-either file in the worktree, include those existing changes unchanged in the same commit as
-the related agent work. Do not make a separate commit just for the maintainer's README or
-CHANGELOG edits, and do not stage them until that task commit is ready.
+the maintainer's changes out of version control. Fold maintainer edits into history with the
+smallest action, never by rewriting an existing commit:
+
+- While the current task still has an agent commit to make, stage the maintainer's existing
+  `README.md`/`CHANGELOG.md` changes unchanged and include them in that next task commit. Do
+  not stage them until that commit is ready, and never edit, reformat, drop or "fix" their
+  content.
+- If the related agent work is already committed, do not amend, rebase or force-push it just
+  to absorb maintainer edits. If another agent commit for the same task is still pending,
+  include the edits unchanged there. Otherwise make at most one small follow-up commit
+  containing only the maintainer-owned changes, provided the maintainer asked for them to be
+  committed or pushed or they are needed for a clean push.
+- If no commit or push was requested, leave the maintainer's edits untouched in the worktree
+  and report them; do not create a commit solely for those edits.
 
 ### Commit at every milestone
 
