@@ -129,8 +129,8 @@ in the same cached handler reference.
 The facade has one virtual slot per stored type in current directory order plus one trailing
 empty insertion slot. A stored slot shows an exact representative stack with count saturated
 at `Integer.MAX_VALUE`, and `getSlotLimit` reports the same saturated ceiling. This is the
-wide-count form explicitly permitted by `IItemHandler` for reading; it lets Jade and similar
-display consumers show 65 or 128 units instead of one stack. Insertion into any valid slot
+wide-count form explicitly permitted by `IItemHandler` for reading; it lets display consumers
+show 65 or 128 units instead of one stack. Insertion into any valid slot
 routes the offered stack's complete identity to the engine; `extractItem` still yields at
 most one normal maximum stack per call. Repeated calls drain large amounts without wrapping a
 signed 64-bit amount into an `int`, and the terminal continues to show exact long amounts.
@@ -142,9 +142,19 @@ off-thread. The projection is not saved, is not authoritative and is cleared at 
 above the configured exposure limit are not warmed; records above the projection bound or a
 cold key still in flight fall back to lazy prefetch and may briefly read empty. The engine's
 4096-entry hot-key cache and its measured baseline are unchanged. This read model addresses
-first-scan emptiness and wide display counts only; Create Stock's upstream per-slot limit of
-one normal stack still applies, so full infinite-count Create stock integration is not
-claimed.
+first-scan emptiness and wide display counts only and adds no Create-specific adapter. A live
+test on the installed Create 6.0.10 showed Stock Ticker reading the storage with no
+64-per-slot cap observed in this setup; an earlier inference from upstream issues that Create
+would still cap at 64 was not reproduced.
+
+Jade needs one additional capability rule (ADR-041). It checks on the client whether a block
+has an item-handler capability before requesting server inventory data. A client-level query
+for a main block or Extender therefore returns a shared discovery probe with **zero slots**,
+empty reads, and no insertion/extraction; it is only a presence marker and loads no record.
+The real inventory is still read by the server-side view and the projection above. Jade's
+server data provider can then receive the same slots and stacks from a main block or any
+valid Extender; unbound mains and invalid Extenders still produce no items. The probe performs
+no storage access and adds no per-block inventory copy.
 
 - At `typeCount == limit`, reads, top-ups of existing identities and extractions still work;
   inserting a new identity is refused with the whole stack returned.
@@ -157,6 +167,19 @@ claimed.
   at any type count. Vanilla hopper insertion through an Extender and hopper extraction from a
   main block are verified in the embedded-server tests; other pipe/logistics mods remain
   unverified on a live server.
+
+### How Extenders extend the exposed inventory
+
+Extenders are a logical proxy over a face-connected component, not a physically formed
+multiblock. A component with exactly one loaded main is valid; every Extender in it resolves
+that main and its record id on each operation. All faces of the main and every valid Extender
+expose the same virtual inventory backed by the one engine record and the service-wide decoded
+projection. Handlers are small per-query views; adding Extenders does not load the storage or
+its type list again per block. Structure resolution is cached per dimension and invalidated
+on placement/removal; a second loaded main invalidates all Extender proxies in the component.
+If a future design needs fixed shape constraints or multiple controller ports, that would be
+a separate multiblock feature; no such formation state is required for the current access
+extension.
 
 ## Extender and terminal behaviour
 

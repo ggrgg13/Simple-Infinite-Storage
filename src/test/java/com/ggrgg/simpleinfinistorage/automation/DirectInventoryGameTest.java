@@ -444,6 +444,23 @@ class DirectInventoryGameTest {
     }
 
     @Test
+    void clientDiscoveryProbeAdvertisesPresenceWithoutExposingOrMovingItems() {
+        IItemHandler probe = DirectStorageHandler.clientDiscoveryProbe();
+        assertNotNull(probe, "client capability discovery must see the direct storage block types");
+        assertEquals(0, probe.getSlots(), "the client probe must not fabricate or mirror slots");
+        assertTrue(probe.getStackInSlot(0).isEmpty());
+        assertEquals(0, probe.getSlotLimit(0));
+        assertFalse(probe.isItemValid(0, new ItemStack(Items.IRON_INGOT)));
+
+        ItemStack offered = new ItemStack(Items.IRON_INGOT, 7);
+        assertEquals(7, probe.insertItem(0, offered, true).getCount(),
+                "the discovery probe must never claim to accept items");
+        assertEquals(7, probe.insertItem(0, offered, false).getCount());
+        assertTrue(probe.extractItem(0, 1, true).isEmpty());
+        assertTrue(probe.extractItem(0, 1, false).isEmpty());
+    }
+
+    @Test
     void vanillaHopperPushesIntoExtenderAndPullsFromMain(MinecraftServer server) throws Exception {
         BlockPos mainPos = new BlockPos(300, 110, 300);
         BlockPos extenderPos = mainPos.east();

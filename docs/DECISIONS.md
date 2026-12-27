@@ -1555,7 +1555,7 @@ run in a live client/server in this pass.
 
 **Status:** Accepted and implemented (maintainer direction following live Jade/Create
 testing, 2026-12). Refines ADR-039; the SQLite engine and its measured hot-key cache stay
-unchanged.
+unchanged. Refined by ADR-041 for Jade's client-side capability discovery.
 
 **Problem found in live use.** The generic capability was visible to AE2 and vanilla hoppers,
 but Jade showed no inventory and Create's Stock Ticker listed nothing. The tested save had 53
@@ -1604,12 +1604,13 @@ of truth.
 enumerable: records over the configured exposure limit stay closed, and records above the
 16,384-identity projection bound get only best-effort lazy reads. It does not make standard
 `IItemHandler` express signed 64-bit counts exactly; the int saturation is documented. It
-also does not remove Create Stock's own per-slot limit of one normal stack (upstream issues
-#8056 and Sophisticated Storage Create Integration #3): once warmed, Create can discover the
-exposed items within that contract, but full infinite-count stock-network behaviour requires
-a separate optional native adapter or mixin pinned to Create's version. No such adapter is
-claimed here. Jade's basic item list can consume the now-synchronous wide stacks without a
-Jade-specific dependency.
+does not add a native Create adapter or mixin. An earlier draft inferred from upstream issues
+#8056 and Sophisticated Storage Create Integration #3 that Create Stock would still cap each
+slot at one normal stack. The maintainer's live test on the installed Create 6.0.10 after
+deploying this build showed Stock Ticker reading the storage and no 64-per-slot cap in that
+setup, so that inference is retracted there. Jade's item list was not enabled by this change
+alone: its client-side capability discovery returned early before any server data request, a
+separate cause fixed by ADR-041.
 
 **Verification.** Full `build` passes **80 tests**, zero failures/errors/skips. New embedded
 tests prove that counts 65, 128 and `Integer.MAX_VALUE + 5` are displayed as 65, 128 and
@@ -1619,4 +1620,75 @@ warmup yields real first-read stacks for all stored types without any blocking r
 tests existing at ADR-039 remain green, including the projection's extension of its direct,
 Extender and I/O cases. The upward bound itself is enforced by the access-ordered map's
 eviction rule and covered by inspection rather than a 16,384-entry integration fixture. Live
-Jade/Create UI confirmation after deploying this build has not yet been performed.
+confirmation after deploying this build found that Create Stock Ticker reads the storage;
+Jade still showed no inventory, which led to ADR-041. Live Jade confirmation after ADR-041 is
+pending a client restart with the new build.
+
+## ADR-041 · Client discovery probe for Jade's direct-inventory request
+
+**Status:** Accepted and implemented (maintainer live report: Create reads, Jade still shows
+no inventory and Extenders must be readable too, 2026-12). Refines ADR-039/040 without changing
+the storage engine, projection contents, or server-side gate.
+
+**Problem and root cause.** Jade 15.11.0 asks the client to filter server data providers in
+`BlockAccessorClientHandler.shouldRequestData`. For inventory it calls
+`ItemStorageProvider.Extension.shouldRequestData`, which goes through
+`CommonProxy.hasDefaultItemStorage` and queries `Level.getCapability(Capabilities.ItemHandler.BLOCK, ...)`
+on the accessor's level. That check runs on the client, with a `ClientLevel`. Our
+`DirectStorageHandler.getCapability` returned null whenever the level was not a `ServerLevel`,
+so Jade concluded the block had no item storage and never sent the server data request at all.
+There was no exception in the logs because the capability was intentionally absent on that
+side. Create Stock reads on the server, so the projection fixed Create but could not affect
+Jade's earlier client-side null check. Extenders used the same provider and had the same
+discovery failure before the server view could be consulted.
+
+**Decision.** On a client level, `getCapability` returns one shared, immutable
+`ClientDiscoveryProbe` for the registered main-storage and Extender block types. The probe
+implements `IItemHandler` with zero slots, empty reads, `getSlotLimit == 0`, `isItemValid ==
+false`, inserts returning the offered stack unchanged, and empty extractions. It is only a
+presence signal for capability discovery; it exposes no contents and accepts no transfers.
+It holds no level, position, record id, engine reference, or cached stack, so it cannot keep a
+chunk loaded and performs no storage access. On a `ServerLevel` the existing live
+`DirectStorageHandler` is still returned and remains the only path that reads, inserts, or
+extracts. Jade then requests data and its server data provider collects the real stacks from
+that server view and its projection. No Jade classes or dependency are referenced by the mod.
+
+**Extenders and loading cost.** Extenders were already registered for the same capability and
+the server view already resolves a valid Extender to its unique loaded main's record. The
+client probe makes them discoverable to Jade as well. Extending access does not require a
+second inventory or record load: every handler is a small stateless view created per query;
+all faces and every valid Extender in a component resolve the same record id; the server has
+one engine per service and one service-wide decoded projection keyed by canonical key id.
+Warming is idempotent per record, so chaining more Extenders adds structure resolution, not
+another copy of stored contents or another database load. `StructureService` caches
+face-connected component resolution per dimension and invalidates it on block placement or
+removal. An Extender holds no record id, items, or projection.
+
+**Alternatives and why not.** A physical multiblock controller would add formation state,
+sync, and lifecycle failure modes while still exposing the same `IItemHandler` at the
+controller. It is unnecessary for the requested "reach this storage from other blocks"
+behaviour. The current design is a logical capability proxy over a face-connected component:
+one loaded main plus any number of Extenders, with exactly one loaded main required. A client
+mirror of the inventory was rejected because it would duplicate authoritative data, need
+invalidation traffic, and could go stale; returning the probe only for discovery and letting
+Jade's server provider gather data keeps one server authority. A Jade-specific plugin was
+rejected because the generic capability contract is sufficient and avoids an optional
+dependency. If a future requirement adds physical constraints (fixed shape, shared ports,
+overheating, etc.), a multiblock controller can be introduced later while reusing the same
+record and projection.
+
+**Limits.** The probe deliberately reports no client-side slots; client code that expects to
+enumerate an inventory locally must use a server data request (as Jade does) or the existing
+terminal. Jade still applies its own scan/page caps and rendering; this change only makes it
+request and receive the direct inventory. The server-side readiness, type-count gate, cold-key
+fallback, and 16,384-entry projection bound are unchanged. The probe does not make Jade read
+an unbound main or invalid Extender: the server view returns zero slots for those.
+
+**Verification.** Full `build` passes **81 tests**, zero failures/errors/skips. The new
+embedded test pins the probe's zero-slot, read-empty, insertion-refusal, and extraction-refusal
+contract; the existing 80 tests (including projection cold-start, wide counts, main/Extender
+proxying, structure invalidation, and vanilla hopper paths) remain green. The root-cause path
+was verified by disassembling the installed Jade 15.11.0 client/common classes; actual Jade
+tooltip rendering after this change requires restarting the client with the new JAR and has
+not been observed by the agent yet. Create's live 64-limit observation came from the
+maintainer's test before this change and is not a new automated test.

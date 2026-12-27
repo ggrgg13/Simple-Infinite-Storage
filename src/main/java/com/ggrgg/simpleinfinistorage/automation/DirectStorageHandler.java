@@ -41,9 +41,16 @@ import org.slf4j.LoggerFactory;
  * types remain readable and insertable, but a new type is refused. If another path takes the
  * record above the limit, every operation on this view is refused until the count falls back.
  * The dedicated I/O block is independent of this gate.
+ *
+ * <p>Client-side capability discovery receives a zero-slot probe instead of the server view.
+ * Jade, for example, decides on the client whether to ask the server for inventory data by
+ * checking that the block has an item-handler capability. Returning null on a client level makes
+ * that check fail before the server ever gets a chance to collect the real stacks. The probe is
+ * only a presence signal; it exposes no contents and accepts no transfers.
  */
 public final class DirectStorageHandler implements IItemHandler {
     private static final Logger LOGGER = LoggerFactory.getLogger("SimpleInfiniteStorage/DirectInventory");
+    private static final IItemHandler CLIENT_DISCOVERY_PROBE = new ClientDiscoveryProbe();
 
     private final ServerLevel level;
     private final BlockPos pos;
@@ -61,6 +68,12 @@ public final class DirectStorageHandler implements IItemHandler {
     @Nullable
     public static IItemHandler getCapability(Level level, BlockPos pos, BlockState state,
                                              @Nullable BlockEntity blockEntity, @Nullable Direction side) {
+        if (level.isClientSide()) {
+            // Jade's shouldRequestData runs on the client and only tests capability presence.
+            // Its server data provider then obtains the real direct view on the ServerLevel.
+            return state.getBlock() instanceof MainStorageBlock || state.getBlock() instanceof ExtenderBlock
+                    ? CLIENT_DISCOVERY_PROBE : null;
+        }
         if (!(level instanceof ServerLevel serverLevel)) {
             return null;
         }
@@ -69,6 +82,11 @@ public final class DirectStorageHandler implements IItemHandler {
             return null;
         }
         return new DirectStorageHandler(serverLevel, pos.immutable());
+    }
+
+    /** Package-visible for the game test that pins the client discovery-only contract. */
+    static IItemHandler clientDiscoveryProbe() {
+        return CLIENT_DISCOVERY_PROBE;
     }
 
     private record View(StorageEngine engine, RecordId recordId, DirectInventoryProjection projection,
@@ -267,5 +285,42 @@ public final class DirectStorageHandler implements IItemHandler {
                 new DirectInventoryProjection.DecodedStack(new CanonicalKey(bytes, type.itemId()), unit);
         projection.put(type.keyId(), decoded);
         return decoded;
+    }
+
+    /**
+     * Presence-only marker for client-side capability probes such as Jade's request filter.
+     * Client code has no authoritative record or projection, so the probe never publishes slots
+     * or moves items. Real reads always come from the ServerLevel view above.
+     */
+    private static final class ClientDiscoveryProbe implements IItemHandler {
+        @Override
+        public int getSlots() {
+            return 0;
+        }
+
+        @Override
+        public ItemStack getStackInSlot(int slot) {
+            return ItemStack.EMPTY;
+        }
+
+        @Override
+        public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
+            return stack;
+        }
+
+        @Override
+        public ItemStack extractItem(int slot, int amount, boolean simulate) {
+            return ItemStack.EMPTY;
+        }
+
+        @Override
+        public int getSlotLimit(int slot) {
+            return 0;
+        }
+
+        @Override
+        public boolean isItemValid(int slot, ItemStack stack) {
+            return false;
+        }
     }
 }

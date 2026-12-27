@@ -67,7 +67,7 @@ commit generated output, dev runs, database files or a broken build. Do not push
 
 The storage engine, main block terminal/crafting, administration commands and copying recipe,
 I/O port with built-in selectors, and Extender structure logic are implemented. The JUnit and
-embedded-server integration suite is green (80 tests). The terminal now uses a compact
+embedded-server integration suite is green (81 tests). The terminal now uses a compact
 caption-free vanilla container UI with a real 3x3 crafting grid, screen-height-adaptive
 scrollable viewport (1–12 rows), row scrolling and per-block preferences (ADR-027); ghost
 crafting is removed. Shaped recipes are
@@ -129,9 +129,20 @@ service. The projection is never saved, is not a second source of truth, and eve
 transfer still reads the engine. The engine's measured hot-key cache remains the baseline
 4096 entries. Above the cache bound, or for a cold key still in flight, reads fall back to the
 ordinary non-blocking prefetch behavior. Representatives show up to `Integer.MAX_VALUE`
-units, so Jade can display counts above one stack up to the int ceiling; extraction still
-returns at most one normal stack per call. This does not remove Create Stock's own per-slot
-64 limit; full Create stock support would require a separate native adapter.
+units, so display mods can show counts above one stack up to the int ceiling; extraction still
+returns at most one normal stack per call. A live test on the installed Create 6.0.10 showed
+Stock Ticker reading the storage without imposing a 64-per-slot limit in this setup; the
+earlier inference from upstream issues that Create would still cap at 64 was not reproduced
+and is not a current limitation claim.
+ADR-041 fixes Jade's separate client-side discovery path. Jade decides on the client whether
+to ask the server for inventory data by checking whether the block has an item-handler
+capability. A ClientLevel therefore receives a shared zero-slot, read-empty, transfer-refusing
+discovery probe for the main and Extender block types; actual slots and stacks still come only
+from the ServerLevel handler and its projection. The probe is not an inventory and loads no
+record. Extenders remain thin proxies: every face and chained Extender resolves the same
+record id and shares the single engine and service-wide projection rather than loading the
+storage again per block. No multiblock controller is required for this logical inventory
+extension.
 ADR-036 adds native optional crafting recipe transfer for the terminal in EMI and REI alongside
 JEI. All three viewers send only the session id and bounded recipe id to the unchanged server
 planner; JEI, EMI and REI are compileOnly APIs and are neither bundled nor required. EMI and

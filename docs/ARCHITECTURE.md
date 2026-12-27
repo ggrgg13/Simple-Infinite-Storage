@@ -428,7 +428,26 @@ and is discarded at stop. A cache miss falls back to non-blocking prefetch and r
 record; only that fallback can return a transient empty/no-movement result until warm. The
 engine's measured 4096-entry hot-key cache is unchanged. Above the int ceiling the generic
 view saturates rather than fabricating a longer `ItemStack`; exact long amounts remain in the
-engine and terminal. Create Stock's own per-slot limit is not removed by this projection.
+engine and terminal. This projection adds no Create-specific adapter or native stock-network
+integration; the live observation below is recorded rather than an upstream per-slot limit
+being claimed.
+The maintainer's live test on Create 6.0.10 showed Stock Ticker reading the exposed items with
+no 64-per-slot cap in that setup; the earlier inference from upstream issues is not a current
+behaviour claim here.
+
+ADR-041 adds a client-only discovery probe for capability query protocols such as Jade's.
+Jade decides on the client whether to request inventory data by checking the block capability,
+then collects actual stacks from the server data provider. A `ClientLevel` capability query for
+a main block or Extender returns one shared zero-slot probe that reads empty and refuses all
+transfers. It is a presence marker only, holds no level/position/record/engine reference, and
+loads no record. Real slots and contents remain on the server-side `DirectStorageHandler` and
+its projection. The probe also covers Extenders, so Jade can discover and then request the
+inventory proxied through them. Every main block, face, and valid Extender resolves the same
+record id and shares the service's single engine and decoded projection; adding Extenders
+does not load the stored contents again per block. This is logical capability extension, not
+a physical multiblock: no controller block or formation state is needed. A future physical
+multiblock, if requirements demand one, can reuse the same record and projection behind a
+controller.
 
 The direct view is available while the record is ready and its distinct type count is at or
 below `automation.maxSearchableTypes` (historical key name; default 10000, `-1` disables).

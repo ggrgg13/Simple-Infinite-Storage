@@ -98,6 +98,14 @@ rules are:
   work. Eviction or a cold miss returns to ordinary lazy prefetch and requeues the record.
   The projection is volatile, cleared on stop, and skipped for non-ready, over-limit or
   over-budget records; unbounded exposure (`-1`) does not raise its 16,384-entry cap.
+- **Client discovery probe and shared Extender views (ADR-041).** A client-level capability
+  query for a direct-storage block returns one shared zero-slot probe: O(1), no level or
+  record reference, no engine access, no projection access, and no storage I/O. Server
+  `DirectStorageHandler` instances are small per-query views. Every face, chained Extender,
+  and main block resolving the same record uses the one service engine and one service-wide
+  decoded-key projection; extra Extenders add only structure-resolution cache lookups, not
+  another load of the stored contents. The probe fixes Jade's client discovery filter without
+  adding a per-block inventory mirror.
 - **Work is bounded even when speed is unlimited.** "Unlimited" removes the user-configured
   item-rate throttle. It does not remove two physical bounds: (a) a stack can only be delivered
   if the target accepts it, and (b) each tick has an internal work budget for candidate checks
