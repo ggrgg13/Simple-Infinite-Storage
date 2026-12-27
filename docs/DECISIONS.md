@@ -1837,3 +1837,25 @@ acceptance followed by throw, malformed wrong-item remainder, and normal partial
 Each proves accepted target count plus returned remainder equals the offer. The refund-queue
 retry under a deliberately saturated engine queue is enforced by inspection and bounded-flow
 design rather than a separate fault-injection test.
+
+## ADR-045 · Release 1.21.1-0.2.0 and maintainer-owned release notes
+
+**Status:** Accepted and implemented (maintainer direction, 2026-12).
+
+**Decision.** Bump the single source `mod_version` in `gradle.properties` from
+`1.21.1-0.1.0` to `1.21.1-0.2.0`. The generated artifact name, manifest
+`Implementation-Version` and expanded NeoForge metadata follow that value through the existing
+verification task; no Java or metadata version literal is edited. This release packages the
+direct main/Extender inventory and bounded projection, Jade/Create/Extender compatibility,
+revision-driven terminal updates and the I/O conservation hardening. Storage schema, settings
+schema, canonical key format and save data are unchanged, so existing saves remain compatible.
+
+**Ownership correction.** The maintainer had already edited root `README.md` and
+`CHANGELOG.md` for 0.2.0 in the worktree. Those files are maintainer-owned and must never be
+edited by the agent. Earlier agent commits `a981cb3`, `6821286` and `28b1f1c` had modified
+`CHANGELOG.md`, which violated that rule; history is not rewritten here. The current
+maintainer edits are included byte-for-byte unchanged in this release commit as required by
+the project rule, and no agent edit touches either root file.
+
+**Verification.** Full `build` passes 87 tests with the 0.2.0 jar name, manifest and embedded
+metadata verified by `verifyModVersion`.

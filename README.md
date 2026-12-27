@@ -14,11 +14,9 @@ Modrinth: https://modrinth.com/mod/simple-infinite-storage-block
 
 The items are stored in an external sqlite database in the save folder, meaning it's capable of handling massive amount of unique items with no chance of chunkbanning players.
 
-While the Infinite Storage Block allows IO, it **stops allowing other blocks from scanning its inventory once the amount of unique items is too high**(configurable). This is to prevent lag from other mods scanning too many unique items. Certain types of simple item insert and extract will still be possible even then.
+While the Infinite Storage Block allows IO, it **stops allowing other blocks from scanning its inventory once the amount of unique items is too high**(configurable). This is to prevent lag from other mods scanning too many unique items. Certain types of simple item insert and extract will still be possible even then. Reaching this limit in normal survival play is unlikely.
 
-High volume stress testing using test scripts are done, up to 1 million unique items. However real in game stress tests for IO efficiency not done yet. Will do later.
-
-Neoforge 1.21.1 only for now. Will port to other version once stability is tested and proven in actual use.
+Neoforge 1.21.1 only for now. Will port to other versions once stability is tested and proven in actual use.
 
 ## Disclaimer
 

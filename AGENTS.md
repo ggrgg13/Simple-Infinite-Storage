@@ -196,7 +196,7 @@ canonical keys) are separate axes and must not follow a mod version bump. Final 
 
 | Component | Planned |
 |---|---|
-| Mod release | `mod_version=1.21.1-0.1.0` in `gradle.properties`; all packaged release metadata follows it |
+| Mod release | `mod_version=1.21.1-0.2.0` in `gradle.properties`; all packaged release metadata follows it |
 | Minecraft / NeoForge | 1.21.1 / 21.1.249 |
 | ModDevGradle | `net.neoforged.moddev` 2.0.144 |
 | Gradle wrapper / Java | 9.2.1 / 21 (JDK 21.0.10 used for verification) |

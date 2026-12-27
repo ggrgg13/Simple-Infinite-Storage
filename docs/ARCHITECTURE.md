@@ -429,6 +429,18 @@ slot. Extraction removes at most one normal maximum stack of that slot's identit
 transfer views only: the engine keeps authoritative signed 64-bit amounts and fixed-size
 block-entity data is unchanged.
 
+Directory order is not a user-facing sorted order. Newly seen types are appended in order of
+their monotonically increasing key ids; a fresh database load rebuilds the same ascending
+key-id order. Removing the last unit of a type uses O(1) swap-with-last compaction inside the
+directory, so before the next reload the former last entry can occupy the removed entry's
+position. Amount changes never move an entry. Terminal name/amount/item-id sorting and the
+I/O block's fair output cursors are separate views over this directory. A vanilla hopper
+using the direct inventory, however, walks the virtual slots from index 0 and drains the
+earliest non-empty type before later ones; it has no fair rotation across types. Once that
+type is emptied, swap-with-last can change which type appears next, and a reload returns to
+key-id order. This changes extraction fairness/order only, never identity, amounts or
+conservation.
+
 ADR-040 adds a bounded, volatile synchronous read projection so display and stock-scanning
 mods do not see cold-key placeholders on their first scan after a restart. Eligible loaded
 records are queued when a main binds/loads; missing canonical keys are read in batches of at

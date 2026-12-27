@@ -139,6 +139,15 @@ routes the offered stack's complete identity to the engine; `extractItem` still 
 most one normal maximum stack per call. Repeated calls drain large amounts without wrapping a
 signed 64-bit amount into an `int`, and the terminal continues to show exact long amounts.
 
+Directory order means insertion order of key ids since load, with O(1) swap-with-last
+compaction when a type reaches zero; a database reload restores ascending key-id order. A
+vanilla hopper pulling from the main block or an Extender scans virtual slots from 0 upward,
+so it continuously drains the earliest type (one unit per hopper pull) rather than rotating
+fairly; emptying that type may expose the swapped-in last type, and a reload may change the
+next type again. Terminal sort settings do not reorder the hopper-facing slots. This is an
+ordering/fairness effect only, not an item-loss or duplication path. Use the dedicated I/O
+block's output when fair selector-driven rotation is required.
+
 To make post-restart synchronous reads work, eligible records are proactively warmed when a
 main binds/loads. Decoded representative stacks live in a volatile access-ordered projection
 capped at **16,384 identities per server service**, read in database batches of at most 512
