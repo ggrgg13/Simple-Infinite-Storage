@@ -487,8 +487,13 @@ deletes the record. Automation-crafted copy bursts are covered in ENG-07.
 > Create 6.0.10 showed Stock Ticker reading the storage without a 64-per-slot limit in that
 > setup; no native Create adapter is included. ADR-041 adds a zero-slot client discovery probe
 > so Jade requests server inventory data for main blocks and Extenders; actual stacks still
-> come from the server view and shared projection. Live Jade confirmation after deploying
-> ADR-041 is pending a client restart.
+> come from the server view and shared projection. The maintainer later confirmed Jade reads
+> both main blocks and Extenders.
+>
+> **ADR-042 refinement:** Extenders now carry an empty marker block entity so Create 6.0.10's
+> Packager/Stock Ticker discovery accepts them before querying the item-handler capability.
+> The marker saves nothing and still shares the main record, engine and projection; live
+> Create Stock Ticker confirmation for Extenders after deployment is pending a client restart.
 
 > **Current amendment (ADR-028, UI/art/gate amended by ADR-029/ADR-030/ADR-031):** the gateway now has six independent faces, passive input
 > with no speed limit, and per-face visual output classification (two ghost rows plus an

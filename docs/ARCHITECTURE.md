@@ -449,6 +449,16 @@ a physical multiblock: no controller block or formation state is needed. A futur
 multiblock, if requirements demand one, can reuse the same record and projection behind a
 controller.
 
+ADR-042 gives every Extender an empty marker `ExtenderBlockEntity` with no saved fields,
+record id, items, engine or projection reference. Create 6.0.10's Packager attaches its
+target inventory with a filter that rejects a null target block entity before querying the
+item-handler capability. The main block already had a block entity; Extenders did not, so
+Create skipped them even though their capability worked for hoppers and Jade. The marker
+satisfies that generic discovery filter without storing or loading anything: the Extender's
+capability still resolves the unique loaded main through `StructureService` and shares that
+record's engine and projection. Existing placed Extenders get the marker when their block
+entity is created; no storage migration or block-state change is required.
+
 The direct view is available while the record is ready and its distinct type count is at or
 below `automation.maxSearchableTypes` (historical key name; default 10000, `-1` disables).
 At the inclusive ceiling existing types remain readable, top-up-insertable and extractable,

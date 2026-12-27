@@ -37,7 +37,10 @@ the `IItemHandler` int ceiling while extraction stays one normal stack per call.
 remains the sole durable authority and the engine's measured 4096-key hot cache is unchanged.
 ADR-041 adds a client-only zero-slot discovery probe so Jade requests the real server-side
 inventory for main blocks and valid Extenders; the Create Stock Ticker reads in live testing
-without an observed 64-per-slot cap, while live Jade confirmation after this build is pending.
+without an observed 64-per-slot cap. The maintainer has since confirmed Jade reads both main
+blocks and Extenders.
+ADR-042 adds an empty marker block entity to Extenders so Create's Packager discovery filter
+accepts them; it stores no record, items, or saved state and adds no per-block storage load.
 Optional terminal crafting recipe transfer now supports the mainstream NeoForge 1.21.1 recipe
 viewers JEI, EMI and REI through their official compile-only APIs; none is bundled or required
 (ADR-036). The release version is `1.21.1-0.1.0`.

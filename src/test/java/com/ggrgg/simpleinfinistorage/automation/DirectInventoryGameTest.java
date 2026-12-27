@@ -13,6 +13,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 import com.ggrgg.simpleinfinistorage.block.MainStorageBlockEntity;
+import com.ggrgg.simpleinfinistorage.block.ExtenderBlockEntity;
 import com.ggrgg.simpleinfinistorage.config.ModConfig;
 import com.ggrgg.simpleinfinistorage.item.ItemKeyCodec;
 import com.ggrgg.simpleinfinistorage.registry.ModBlocks;
@@ -274,6 +275,9 @@ class DirectInventoryGameTest {
             RecordId id = placeMain(level, mainPos);
             level.setBlockAndUpdate(firstExtender, ModBlocks.EXTENDER_BLOCK.get().defaultBlockState());
             level.setBlockAndUpdate(secondExtender, ModBlocks.EXTENDER_BLOCK.get().defaultBlockState());
+            assertTrue(level.getBlockEntity(firstExtender) instanceof ExtenderBlockEntity,
+                    "Extenders need a marker block entity for third-party inventory discovery filters");
+            assertTrue(level.getBlockEntity(secondExtender) instanceof ExtenderBlockEntity);
             StorageService.current().structures().invalidate(level.dimension());
             return id;
         });

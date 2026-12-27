@@ -181,6 +181,12 @@ If a future design needs fixed shape constraints or multiple controller ports, t
 a separate multiblock feature; no such formation state is required for the current access
 extension.
 
+Extenders also carry an empty marker block entity (ADR-042) for third-party discovery filters
+that require a target block entity before querying capabilities, such as Create 6.0.10's
+Packager. It stores no NBT, record id, items, engine or projection reference and loads no
+storage. Existing Extenders in saved worlds receive the marker when their block entity is
+created; breaking or replacing an Extender still never touches stored records.
+
 ## Extender and terminal behaviour
 
 Extenders connect by faces to Extenders/mains. Only loaded mains count: exactly one loaded

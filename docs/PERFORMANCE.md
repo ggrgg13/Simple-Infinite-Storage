@@ -105,7 +105,9 @@ rules are:
   and main block resolving the same record uses the one service engine and one service-wide
   decoded-key projection; extra Extenders add only structure-resolution cache lookups, not
   another load of the stored contents. The probe fixes Jade's client discovery filter without
-  adding a per-block inventory mirror.
+  adding a per-block inventory mirror. ADR-042's `ExtenderBlockEntity` is an empty, unticked
+  marker with no serialized fields, record, engine or projection reference; it costs one
+  ordinary loaded block-entity instance per Extender and no storage work.
 - **Work is bounded even when speed is unlimited.** "Unlimited" removes the user-configured
   item-rate throttle. It does not remove two physical bounds: (a) a stack can only be delivered
   if the target accepts it, and (b) each tick has an internal work budget for candidate checks

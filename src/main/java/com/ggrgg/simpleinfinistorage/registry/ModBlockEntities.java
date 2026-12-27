@@ -1,6 +1,7 @@
 package com.ggrgg.simpleinfinistorage.registry;
 
 import com.ggrgg.simpleinfinistorage.SimpleInfiniteStorage;
+import com.ggrgg.simpleinfinistorage.block.ExtenderBlockEntity;
 import com.ggrgg.simpleinfinistorage.block.MainStorageBlockEntity;
 import com.ggrgg.simpleinfinistorage.io.IoBlockEntity;
 
@@ -20,6 +21,10 @@ public final class ModBlockEntities {
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<IoBlockEntity>> IO_BLOCK =
             BLOCK_ENTITIES.register("io_block", () -> BlockEntityType.Builder
                     .of(IoBlockEntity::new, ModBlocks.IO_BLOCK.get()).build(null));
+
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<ExtenderBlockEntity>> EXTENDER =
+            BLOCK_ENTITIES.register("extender_block", () -> BlockEntityType.Builder
+                    .of(ExtenderBlockEntity::new, ModBlocks.EXTENDER_BLOCK.get()).build(null));
 
     private ModBlockEntities() {
     }

@@ -1692,3 +1692,61 @@ was verified by disassembling the installed Jade 15.11.0 client/common classes; 
 tooltip rendering after this change requires restarting the client with the new JAR and has
 not been observed by the agent yet. Create's live 64-limit observation came from the
 maintainer's test before this change and is not a new automated test.
+
+## ADR-042 · Empty Extender marker block entity for Create Packager discovery
+
+**Status:** Accepted and implemented (maintainer live report: vanilla hoppers, Applied
+Energistics and Jade all read the storage; Create Stock Ticker reads the main storage block but
+not an Extender, 2026-12). Refines ADR-039/041; no storage format, record, amount, or direct
+inventory semantics change.
+
+**Problem and root cause.** The direct capability was reachable through Extenders for hoppers,
+AE2 and Jade, so the remaining failure was in the third-party target discovery path, not in
+the proxied stacks. Inspection of the installed Create 6.0.10 classes showed that a Packager
+attaches its target inventory with `InvManipulationBehaviour.withFilter(...)`, using the
+packager's `supportsBlockEntity(BlockEntity)` check. That check returns false when the target
+`BlockEntity` is null (and also rejects Create's portable storage interface). In
+`CapManipulationBehaviourBase.findNewCapability()`, Create first reads the target block
+entity, applies that filter, and returns before querying the item-handler capability if the
+filter fails. The main storage block has a block entity, so the filter passes and Create reads
+its direct inventory. Extenders had no block entity at all, so Create rejected them before it
+ever asked for their valid capability. This is why hoppers and Jade worked while Create Stock
+Ticker did not list the Extender's items.
+
+**Decision.** Give `ExtenderBlock` a normal block-entity type with an empty marker
+`ExtenderBlockEntity`, registered as `simple_infinite_storage:extender_block`. The marker
+extends `BlockEntity`, stores no fields, saves no NBT, has no record id, no inventory, no
+items, no engine/projection reference, and does no ticking or loading. `ExtenderBlock` now
+extends `BaseEntityBlock`, provides its codec, `newBlockEntity`, and a model render shape. The
+existing `Capabilities.ItemHandler.BLOCK` registration and per-call `DirectStorageHandler`
+proxy are unchanged, so the marker only makes third-party discovery consider the position;
+actual inventory data still resolves the unique loaded main and its record through
+`StructureService`. The empty marker survives ordinary block placement/removal lifecycle
+without adding persistent data. Existing placed Extenders in saves acquire the marker the
+next time their block entity is created; block-state ids and stored records are unchanged.
+
+**Why this shape.** Create's filter is a generic block-entity presence requirement, not an
+inventory or record requirement. A marker block entity is the smallest standards-compatible
+way to satisfy it, works with Create's existing Packager/Stock Link path, and needs no
+Create-specific dependency, mixin, or copied code. Bypassing the filter with a mixin or
+reimplementing Create's descriptor registry would be narrower and version-fragile, and
+registering only an `InventoryIdentifier` would not help because the filter runs before the
+capability query. The marker has no storage cost beyond the normal block-entity slot and does
+not cause a second storage load: the Extender's capability still shares the main's record,
+engine, and service-wide projection.
+
+**Limits.** This does not make an Extender store items independently or become a valid main
+block; it still requires exactly one loaded main in its face-connected component and closes
+when that structure becomes invalid. It does not guarantee every third-party mod will follow
+Create's or NeoForge's capability contract; it fixes the verified Create Packager filter path.
+The marker adds a block entity to Extenders in chunk data structures, though it serializes no
+payload beyond the standard empty block-entity shell.
+
+**Verification.** Full `build` passes **81 tests**, zero failures/errors/skips. The existing
+Extender test now also asserts both chained Extenders have the marker block entity after
+placement, while its capability tests still insert, read, extract, invalidate on a second
+loaded main, and recover after conflict removal; main and Extender handler behavior is
+otherwise unchanged. The installed Create 6.0.10 filter path was verified by bytecode
+inspection (`supportsBlockEntity` and `CapManipulationBehaviourBase.findNewCapability`). Live
+Create Stock Ticker confirmation for the Extender after deploying this build requires a client
+restart and has not yet been observed by the agent.

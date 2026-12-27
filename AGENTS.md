@@ -143,6 +143,14 @@ record. Extenders remain thin proxies: every face and chained Extender resolves 
 record id and shares the single engine and service-wide projection rather than loading the
 storage again per block. No multiblock controller is required for this logical inventory
 extension.
+ADR-042 adds an empty marker `ExtenderBlockEntity` (no fields, no saved NBT, no record id,
+no items, no engine/projection reference) because Create 6.0.10's Packager filters target
+inventories by requiring a non-null target block entity before it queries the item-handler
+capability. Without the marker, Create Stock Ticker listed the main block but skipped
+Extenders; hoppers and Jade did not use that filter. The marker stores nothing and changes no
+record or structure semantics: the Extender capability still resolves the unique loaded main
+through `StructureService` and shares its record, engine and projection. Existing placed
+Extenders acquire the marker when their block entity is created; no save migration is needed.
 ADR-036 adds native optional crafting recipe transfer for the terminal in EMI and REI alongside
 JEI. All three viewers send only the session id and bounded recipe id to the unchanged server
 planner; JEI, EMI and REI are compileOnly APIs and are neither bundled nor required. EMI and

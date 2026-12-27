@@ -1,6 +1,7 @@
 package com.ggrgg.simpleinfinistorage.block;
 
 import com.ggrgg.simpleinfinistorage.runtime.StorageService;
+import com.mojang.serialization.MapCodec;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -11,19 +12,43 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.BaseEntityBlock;
+import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 
+import org.jetbrains.annotations.Nullable;
+
 /**
- * Topology-only block. It has no block entity, record id or storage of its own; right-clicking
- * asks the structure service for the unique loaded main in its face-connected component, and
- * its item-handler capability proxies that main's gated direct inventory. Breaking it is
- * ordinary block removal and never touches storage data.
+ * Topology-only block. Its marker block entity carries no record id, items or saved data; it
+ * exists so third-party inventory discovery that requires a target block entity (for example
+ * Create's Packager filter) can reach the Extender's proxied capability. Right-clicking asks
+ * the structure service for the unique loaded main in its face-connected component, and its
+ * item-handler capability proxies that main's gated direct inventory. Breaking it is ordinary
+ * block removal and never touches storage data.
  */
-public final class ExtenderBlock extends Block {
+public final class ExtenderBlock extends BaseEntityBlock {
+    public static final MapCodec<ExtenderBlock> CODEC = simpleCodec(ExtenderBlock::new);
+
     public ExtenderBlock(Properties properties) {
         super(properties);
+    }
+
+    @Override
+    protected MapCodec<? extends BaseEntityBlock> codec() {
+        return CODEC;
+    }
+
+    @Nullable
+    @Override
+    public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
+        return new ExtenderBlockEntity(pos, state);
+    }
+
+    @Override
+    protected RenderShape getRenderShape(BlockState state) {
+        return RenderShape.MODEL;
     }
 
     @Override
