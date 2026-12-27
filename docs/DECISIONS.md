@@ -1480,6 +1480,7 @@ The corrected JAR reports `license="MIT"`, `version="1.21.1-0.1.0"`,
 ## ADR-039 · Direct main/Extender item inventory gated only by the distinct-type limit
 
 **Status:** Accepted and implemented (maintainer clarification and boundary choice, 2026-12).
+Refined by ADR-040 for synchronous reads and wide display counts.
 **Supersedes ADR-035 in full and the no-direct-inventory exclusivity of ADR-017/022.**
 
 **Context.** ADR-035 read `automation.maxSearchableTypes` as a pause on our I/O block's
@@ -1501,14 +1502,17 @@ usable view.
 **Slot and transfer contract.** A ready record at or below the ceiling exposes `typeCount + 1`
 slots: one virtual slot per stored type in directory order, then a trailing empty insertion
 slot so pipes that only fill empty slots can still add items. Reading a stored slot decodes a
-representative stack of that exact item-plus-components identity and shows its count capped at
-that item's maximum stack size. Insertion into any valid slot is routed to the engine under
+representative stack of that exact item-plus-components identity and shows its count saturated
+at `Integer.MAX_VALUE` (ADR-040; normal extraction still returns at most one maximum stack).
+Insertion into any valid slot is routed to the engine under
 the offered stack's complete identity, never by matching the displayed slot. Extraction from
 a stored slot removes at most one normal maximum stack of that slot's type. The engine still
 holds signed 64-bit amounts and remains the sole authority; no ItemStack is the stored truth
 and no amount is truncated. A cold canonical key requests the existing asynchronous prefetch
 and reads/extractions return empty/no movement until warm, so handlers never block the server
-thread on disk.
+thread on disk. ADR-040 adds proactive warming for records eligible for direct exposure and
+keeps decoded representatives in a bounded volatile projection, so the first post-restart
+display scan normally sees content synchronously.
 
 **Ceiling semantics.** `automation.maxSearchableTypes` keeps its key name for configuration
 compatibility but now applies only to this direct inventory. Its default remains **10000**,
@@ -1546,3 +1550,73 @@ through an Extender plus hopper extraction from the main block. The updated I/O 
 limit to 4 with six stored types and confirms search output, passive input and exact output
 all still deliver. Covered by the embedded NeoForge test server; no third-party pipe mod was
 run in a live client/server in this pass.
+
+## ADR-040 · Bounded synchronous read projection for the direct inventory
+
+**Status:** Accepted and implemented (maintainer direction following live Jade/Create
+testing, 2026-12). Refines ADR-039; the SQLite engine and its measured hot-key cache stay
+unchanged.
+
+**Problem found in live use.** The generic capability was visible to AE2 and vanilla hoppers,
+but Jade showed no inventory and Create's Stock Ticker listed nothing. The tested save had 53
+types with a maximum amount of 128, far below the direct-exposure ceiling, and logs contained
+no exceptions. Inspection of Jade 15.11.0 confirmed it reads the plain `IItemHandler` and
+synchronously sums `getStackInSlot().getCount()`. Our facade returned an empty placeholder
+whenever a canonical key was not resident and only then requested asynchronous prefetch.
+Display mods and one-shot stock scanners treat that placeholder as an empty slot and can cache
+the empty result; the engine warmed keys only after a consumer had already looked. Our previous
+per-slot cap at one normal stack also showed 65 or 128 items as only 64 to display consumers.
+
+**Decision.** Keep SQLite as the only durable authority and the engine's 4096-entry hot-key
+cache at its measured baseline. Add a separate, volatile `DirectInventoryProjection` owned by
+the server's `StorageService`:
+
+- When a main block binds or loads, its record is queued for idempotent warming. Each server
+  tick examines queued records. Only records that are READY, have at most the configured
+  `automation.maxSearchableTypes` limit, and fit the projection budget are warmed.
+- Missing canonical keys are read off-thread through the engine's existing asynchronous
+  `readKeys` path in batches of at most 512. Completion is posted to the server thread, where
+  bytes are decoded through the item codec into count-one representative stacks and immutable
+  canonical keys. No disk read blocks a tick or a synchronous handler call.
+- Decoded identities live in an access-ordered server-wide cache with a hard cap of **16,384
+  entries** (`DirectInventoryProjection.MAX_CACHED_TYPES`). This is independent of the
+  configurable exposure ceiling, which may be raised or disabled; beyond the bound, reads fall
+  back to ordinary lazy prefetch and may briefly return empty on cold keys. Cache entries are
+  representative identities only, never amounts and never a second inventory authority. Every
+  count and mutation still reads the engine; the cache is cleared at server stop and never
+  saved to disk or chunk NBT.
+- `getStackInSlot` serves the projection first, then a resident engine key, then falls back to
+  non-blocking prefetch and re-queues the record. `getSlotLimit` returns `Integer.MAX_VALUE`
+  for a valid virtual slot and displayed counts are `min(amount, Integer.MAX_VALUE)`.
+  `IItemHandler` explicitly permits a returned stack count above the item's maximum; this lets
+  display mods see wide counts up to the interface's int ceiling without changing the signed
+  64-bit amounts in the engine or the extraction contract. `extractItem` still returns at most
+  one normal maximum stack per call. Above `Integer.MAX_VALUE`, the generic view saturates;
+  exact long amounts remain available through the terminal and engine APIs.
+
+**Why this shape.** It fixes the cold synchronous read for ordinary practical records without
+moving the database, changing engine durability, or making server ticks block on disk. Memory
+is explicitly bounded by identity count and evictable; the cost applies only to records that
+are actually eligible for direct exposure. It is a read-model/cache pattern, not a new source
+of truth.
+
+**Limits and non-goals.** This does not make an arbitrarily large record synchronously
+enumerable: records over the configured exposure limit stay closed, and records above the
+16,384-identity projection bound get only best-effort lazy reads. It does not make standard
+`IItemHandler` express signed 64-bit counts exactly; the int saturation is documented. It
+also does not remove Create Stock's own per-slot limit of one normal stack (upstream issues
+#8056 and Sophisticated Storage Create Integration #3): once warmed, Create can discover the
+exposed items within that contract, but full infinite-count stock-network behaviour requires
+a separate optional native adapter or mixin pinned to Create's version. No such adapter is
+claimed here. Jade's basic item list can consume the now-synchronous wide stacks without a
+Jade-specific dependency.
+
+**Verification.** Full `build` passes **80 tests**, zero failures/errors/skips. New embedded
+tests prove that counts 65, 128 and `Integer.MAX_VALUE + 5` are displayed as 65, 128 and
+`Integer.MAX_VALUE` while extraction remains 64 per call; and that after clearing both the
+projection and the engine's hot-key cache to simulate a restart, asynchronous projection
+warmup yields real first-read stacks for all stored types without any blocking read. The 78
+tests existing at ADR-039 remain green, including the projection's extension of its direct,
+Extender and I/O cases. The upward bound itself is enforced by the access-ordered map's
+eviction rule and covered by inspection rather than a 16,384-entry integration fixture. Live
+Jade/Create UI confirmation after deploying this build has not yet been performed.

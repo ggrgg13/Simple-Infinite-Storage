@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.reflect.Field;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -333,6 +335,112 @@ class DirectInventoryGameTest {
             assertTrue(viaFirst.insertItem(0, new ItemStack(Items.GOLD_INGOT, 3), false).isEmpty());
             assertEquals(3L, engine.getAmount(record, key(new ItemStack(Items.GOLD_INGOT), server)).amount());
         });
+    }
+
+    @Test
+    void directInventoryPublishesLargeCountsButExtractsNormalStacks(MinecraftServer server) throws Exception {
+        BlockPos mainPos = new BlockPos(320, 110, 320);
+        RecordId record = onServerChecked(server, () -> {
+            ServerLevel level = overworld(server);
+            clear(level, mainPos.offset(-1, -1, -1), mainPos.offset(1, 2, 1));
+            return placeMain(level, mainPos);
+        });
+        await(server, "large-count record ready", () -> {
+            StorageEngine engine = StorageService.current().engine();
+            return engine.stateOf(record) == StorageEngine.State.READY;
+        });
+        runOnServer(server, () -> {
+            StorageEngine engine = StorageService.current().engine();
+            assertTrue(engine.insert(record, key(new ItemStack(Items.IRON_INGOT), server), 128L).ok());
+            assertTrue(engine.insert(record, key(new ItemStack(Items.GOLD_INGOT), server), 65L).ok());
+            assertTrue(engine.insert(record, key(new ItemStack(Items.COAL), server),
+                    (long) Integer.MAX_VALUE + 5L).ok());
+        });
+        IItemHandler direct = onServerChecked(server, () ->
+                overworld(server).getCapability(Capabilities.ItemHandler.BLOCK, mainPos, Direction.UP));
+        assertNotNull(direct);
+        runOnServer(server, () -> {
+            assertEquals(4, direct.getSlots());
+            assertEquals(Integer.MAX_VALUE, direct.getSlotLimit(0),
+                    "a virtual slot represents an engine amount beyond a normal stack");
+            ItemStack iron = direct.getStackInSlot(0);
+            assertTrue(iron.is(Items.IRON_INGOT));
+            assertEquals(128, iron.getCount(), "the handler interface permits counts above max stack size");
+            ItemStack gold = direct.getStackInSlot(1);
+            assertTrue(gold.is(Items.GOLD_INGOT));
+            assertEquals(65, gold.getCount());
+            assertEquals(Integer.MAX_VALUE, direct.getStackInSlot(2).getCount(),
+                    "amounts above the int ceiling saturate instead of wrapping");
+
+            // Display count is wide, but transfer stays within the standard per-call contract.
+            ItemStack simulated = direct.extractItem(0, 128, true);
+            assertTrue(simulated.is(Items.IRON_INGOT));
+            assertEquals(64, simulated.getCount());
+            assertEquals(128L, StorageService.current().engine()
+                    .getAmount(record, key(new ItemStack(Items.IRON_INGOT), server)).amount());
+            assertEquals(64, direct.extractItem(0, 128, false).getCount());
+            assertEquals(64, direct.extractItem(0, 128, false).getCount());
+            assertEquals(0L, StorageService.current().engine()
+                    .getAmount(record, key(new ItemStack(Items.IRON_INGOT), server)).amount());
+        });
+    }
+
+    @Test
+    void projectionWarmsColdPersistedKeysBeforeTheFirstDisplayScan(MinecraftServer server) throws Exception {
+        BlockPos mainPos = new BlockPos(340, 110, 340);
+        RecordId record = onServerChecked(server, () -> {
+            ServerLevel level = overworld(server);
+            clear(level, mainPos.offset(-1, -1, -1), mainPos.offset(1, 2, 1));
+            return placeMain(level, mainPos);
+        });
+        await(server, "projection-test record ready", () -> {
+            StorageEngine engine = StorageService.current().engine();
+            return engine.stateOf(record) == StorageEngine.State.READY;
+        });
+        runOnServer(server, () -> {
+            StorageEngine engine = StorageService.current().engine();
+            assertTrue(engine.insert(record, key(new ItemStack(Items.IRON_INGOT), server), 65L).ok());
+            assertTrue(engine.insert(record, key(new ItemStack(Items.GOLD_INGOT), server), 2L).ok());
+            assertTrue(engine.insert(record, key(new ItemStack(Items.DIAMOND), server), 1L).ok());
+        });
+        DirectInventoryProjection projection = onServerChecked(server, () -> StorageService.current().directInventory());
+        // Simulate a fresh process: no decoded projection and no engine hot-key entries.
+        runOnServer(server, () -> {
+            projection.clear();
+            try {
+                evictEngineKeyCache(StorageService.current().engine());
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+        runOnServer(server, () -> {
+            projection.request(record);
+        });
+        await(server, "projection warmed from disk", () -> projection.cachedKeyCount() == 3);
+        IItemHandler direct = onServerChecked(server, () ->
+                overworld(server).getCapability(Capabilities.ItemHandler.BLOCK, mainPos, Direction.WEST));
+        runOnServer(server, () -> {
+            // A first consumer scan after world load reads real stacks without waiting for a tick.
+            ItemStack iron = direct.getStackInSlot(0);
+            assertTrue(iron.is(Items.IRON_INGOT));
+            assertEquals(65, iron.getCount());
+            ItemStack gold = direct.getStackInSlot(1);
+            assertTrue(gold.is(Items.GOLD_INGOT));
+            assertEquals(2, gold.getCount());
+            ItemStack diamond = direct.getStackInSlot(2);
+            assertTrue(diamond.is(Items.DIAMOND));
+            assertEquals(1, diamond.getCount());
+            assertTrue(direct.getStackInSlot(3).isEmpty(), "trailing insertion slot stays empty");
+        });
+    }
+
+    private static void evictEngineKeyCache(StorageEngine engine) throws ReflectiveOperationException {
+        Field cacheField = StorageEngine.class.getDeclaredField("keyCache");
+        cacheField.setAccessible(true);
+        Object keyCache = cacheField.get(engine);
+        Field entriesField = keyCache.getClass().getDeclaredField("entries");
+        entriesField.setAccessible(true);
+        ((Map<?, ?>) entriesField.get(keyCache)).clear();
     }
 
     @Test

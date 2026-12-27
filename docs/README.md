@@ -13,7 +13,7 @@ limits, measurements, plans and the history of decisions.
 **Implemented, under verification and hardening (2026-12).** The NeoForge 1.21.1 project,
 storage engine, compact terminal with a real vanilla crafting grid, commands/copying, I/O port
 with built-in selectors, and Extender structure logic exist under `src/`. Unit and
-embedded-server integration tests pass (78 tests); the release jar bundles SQLite, started a
+embedded-server integration tests pass (80 tests); the release jar bundles SQLite, started a
 real installed NeoForge server on Windows, the earlier terminal pass was exercised in the
 graphical Prism client, and the new compact real-crafting UI was observed rendering there
 (ADR-026/027). Shaped recipes are tag-driven (ADR-025). Twenty-one of 42
@@ -31,6 +31,10 @@ At the ceiling existing types remain accessible but a new type is refused; above
 direct inventory closes until the count returns. The dedicated I/O block is independent of
 that limit: its passive input, bounded fair search output and exact output all continue above
 it (ADR-039, superseding ADR-035's I/O pause rule).
+ADR-040 adds a volatile bounded read projection for that direct inventory so post-restart
+display scans see decoded representative stacks synchronously; visible counts saturate at
+the `IItemHandler` int ceiling while extraction stays one normal stack per call. SQLite
+remains the sole durable authority and the engine's measured 4096-key hot cache is unchanged.
 Optional terminal crafting recipe transfer now supports the mainstream NeoForge 1.21.1 recipe
 viewers JEI, EMI and REI through their official compile-only APIs; none is bundled or required
 (ADR-036). The release version is `1.21.1-0.1.0`.

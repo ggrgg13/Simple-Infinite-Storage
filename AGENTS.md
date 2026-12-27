@@ -67,7 +67,7 @@ commit generated output, dev runs, database files or a broken build. Do not push
 
 The storage engine, main block terminal/crafting, administration commands and copying recipe,
 I/O port with built-in selectors, and Extender structure logic are implemented. The JUnit and
-embedded-server integration suite is green (78 tests). The terminal now uses a compact
+embedded-server integration suite is green (80 tests). The terminal now uses a compact
 caption-free vanilla container UI with a real 3x3 crafting grid, screen-height-adaptive
 scrollable viewport (1–12 rows), row scrolling and per-block preferences (ADR-027); ghost
 crafting is removed. Shaped recipes are
@@ -110,15 +110,28 @@ JEI transfer fallback still can.
 ADR-039 supersedes ADR-035's I/O pause rule. `automation.maxSearchableTypes` (historical key
 name, default 10000, `-1` disables) now gates only the direct item inventory exposed by the
 main storage block and valid Extenders while the record is ready. Each stored type has one
-virtual slot showing its representative stack with count capped to that item's maximum stack
-size, followed by one empty insertion slot; insertion is routed by the offered full identity
-and each call moves at most a normal stack while the engine retains 64-bit amounts. At the
+virtual slot showing its representative stack with count saturated at the
+`Integer.MAX_VALUE` handler ceiling, followed by one empty insertion slot; insertion is routed
+by the offered full identity and extraction moves at most a normal stack per call while the
+engine retains 64-bit amounts. At the
 inclusive limit existing types remain readable, insertable and extractable but a new type is
 refused. If another path takes the record above the limit, every operation through an already
 obtained direct handler is refused (zero slots) until the count returns to the limit. The
 dedicated I/O block is never bound by this limit: its passive input, search-based output and
 exact output all continue above it. The I/O output still keeps the ADR-035 direct
 canonical/exact-key fast path versus bounded fair search as an efficiency choice.
+ADR-040 adds a volatile, bounded synchronous read projection for that direct inventory.
+Display and stock-scanning mods call `getStackInSlot` immediately and treat cold-key empty
+placeholders as empty slots. Eligible loaded records are therefore warmed proactively in
+512-key batches through the engine's asynchronous read-only key path; decoded count-one
+representative stacks live in an access-ordered cache capped at 16,384 identities per
+service. The projection is never saved, is not a second source of truth, and every count or
+transfer still reads the engine. The engine's measured hot-key cache remains the baseline
+4096 entries. Above the cache bound, or for a cold key still in flight, reads fall back to the
+ordinary non-blocking prefetch behavior. Representatives show up to `Integer.MAX_VALUE`
+units, so Jade can display counts above one stack up to the int ceiling; extraction still
+returns at most one normal stack per call. This does not remove Create Stock's own per-slot
+64 limit; full Create stock support would require a separate native adapter.
 ADR-036 adds native optional crafting recipe transfer for the terminal in EMI and REI alongside
 JEI. All three viewers send only the session id and bounded recipe id to the unchanged server
 planner; JEI, EMI and REI are compileOnly APIs and are neither bundled nor required. EMI and
@@ -188,7 +201,9 @@ Details and rationale are in the docs; these are the short form every change mus
   standard direct item inventory on all faces while ready and at or below
   `automation.maxSearchableTypes` (default 10000; `-1` disables). Above the limit the direct
   facade exposes zero slots and refuses every operation; at the limit existing identities can
-  still be inserted/extracted but a new type is refused. The dedicated I/O block is independent
+  still be inserted/extracted but a new type is refused. Synchronous reads come from the
+  bounded volatile projection; it never becomes authoritative or blocks ticks on disk. The
+  dedicated I/O block is independent
   of that limit: its external surface is an unconditional insert-only endpoint with no stored
   contents listed, while output is active and selector-driven by our own code. I/O speed is
   adjustable with config maximum default unlimited; output remains bounded per tick by target

@@ -477,6 +477,14 @@ deletes the record. Automation-crafted copy bursts are covered in ENG-07.
 > bounded fair search output and exact output work at every type count. Statements below that
 > the main block or Extenders expose no item handler, or that automation can only use the I/O
 > block, describe the superseded ADR-017/022 baseline and are kept as history.
+>
+> **ADR-040 refinement:** direct-inventory reads are backed by a volatile bounded projection
+> (16,384 decoded identities per service, warmed in 512-key off-thread batches when a main
+> binds/loads) so synchronous display scans after restart see representative stacks instead
+> of cold empty placeholders. Counts read up to the `Integer.MAX_VALUE` handler ceiling while
+> extraction stays one normal stack per call. SQLite remains authoritative and the engine's
+> measured 4096-key hot-cache baseline is unchanged. Third-party Create stock integration is
+> still outside this tracker item; live Jade/Create confirmation after deployment is pending.
 
 > **Current amendment (ADR-028, UI/art/gate amended by ADR-029/ADR-030/ADR-031):** the gateway now has six independent faces, passive input
 > with no speed limit, and per-face visual output classification (two ghost rows plus an

@@ -44,7 +44,7 @@ hash flooding is handled by hash choice/randomisation, not ignored.
 | Insert one offered stack into storage | Expected O(1) directory work plus persistence amortised over a group commit | Independent of N, A, S. Encoding/confirming the incoming key is proportional to that stack's own data. Rate check O(1) |
 | Insert a brand-new type | Expected O(1) directory append plus one queued key row | No re-sorting of existing types |
 | Bulk direct transfer inside the engine (terminal whole-amount, crafting large batch) | O(1) amount arithmetic per type | One old amount, one new amount, one small delta. No per-item loop or per-item persistence |
-| Direct inventory `getSlots` / stored-slot read | O(1) type count plus O(1) directory index; read decodes one cached canonical key | Cold key returns the empty placeholder and requests the existing async prefetch; never blocks on disk |
+| Direct inventory `getSlots` / stored-slot read | O(1) type count plus O(1) directory index; representative stack is O(1) from the bounded projection | Projection is warmed off-thread; a miss falls back to one cached engine key decode or non-blocking prefetch; never blocks on disk |
 | Direct inventory insert or extract | Expected O(1) key lookup/confirmation for one offered stack plus amortised persistence | Per call moves one concrete stack at most; amounts remain 64-bit. At the ceiling a new-type insert also does one exact presence lookup |
 | Direct exact output (full-identity whitelist ghost or legacy exact stored type) | Expected O(1) fingerprint lookup and full-key confirmation per candidate key | No directory scan; cold resident keys prefetch then retry on a later tick |
 | "All items" and other search-based output rules | Fair cursor over directory entries; at most 256 candidate examinations per face per tick | Does not copy or sort the whole list; currently tag/text/composite/inexact ghost rules share this scan path |
@@ -86,8 +86,18 @@ rules are:
   identities remain readable/top-up-insertable/extractable while a new identity is refused;
   above it the facade returns zero slots and refuses every operation without touching the
   engine. The accepted external cost is that a third-party pipe may enumerate up to the limit's
-  virtual slots at its own polling cadence; our engine adds no per-tick scan, and the separate
-  I/O block remains fully available above the limit. A guard transition causes no database work.
+  virtual slots at its own polling cadence; there is no periodic content scan while idle, and
+  the separate I/O block remains fully available above the limit. A guard transition causes no
+  database work.
+- **Bounded direct-inventory projection (ADR-040).** Eligible records are warmed once when a
+  main binds/loads. Each tick reads at most 512 missing canonical keys off-thread until the
+  record is covered; decoded count-one representative stacks enter a server-wide
+  access-ordered cache capped at **16,384 identities**. That is a hard entry bound, not a heap
+  measurement: each entry holds a canonical key copy and one ItemStack, and the engine's
+  measured 4096-key hot cache is deliberately unchanged. Cache hits add no engine or disk
+  work. Eviction or a cold miss returns to ordinary lazy prefetch and requeues the record.
+  The projection is volatile, cleared on stop, and skipped for non-ready, over-limit or
+  over-budget records; unbounded exposure (`-1`) does not raise its 16,384-entry cap.
 - **Work is bounded even when speed is unlimited.** "Unlimited" removes the user-configured
   item-rate throttle. It does not remove two physical bounds: (a) a stack can only be delivered
   if the target accepts it, and (b) each tick has an internal work budget for candidate checks

@@ -45,6 +45,7 @@ public final class StorageService {
     private final com.ggrgg.simpleinfinistorage.runtime.terminal.TerminalService terminal;
     private final com.ggrgg.simpleinfinistorage.runtime.structure.StructureService structures;
     private final com.ggrgg.simpleinfinistorage.io.IoService io;
+    private final com.ggrgg.simpleinfinistorage.automation.DirectInventoryProjection directItems;
     private int tickCounter;
     private boolean stopping;
 
@@ -59,9 +60,11 @@ public final class StorageService {
         this.structures = new com.ggrgg.simpleinfinistorage.runtime.structure.StructureService(server);
         this.terminal = new com.ggrgg.simpleinfinistorage.runtime.terminal.TerminalService(this);
         this.io = new com.ggrgg.simpleinfinistorage.io.IoService(this);
+        this.directItems = new com.ggrgg.simpleinfinistorage.automation.DirectInventoryProjection(this);
         this.tickers.add(new com.ggrgg.simpleinfinistorage.storage.StructureTicker());
         this.tickers.add(this.terminal);
         this.tickers.add(this.io);
+        this.tickers.add(this.directItems);
     }
 
     public static StorageService start(MinecraftServer server) {
@@ -165,6 +168,7 @@ public final class StorageService {
         if (engine != null) {
             engine.putBinding(ref, id);
             engine.loadRecord(id);
+            directItems.request(id);
         }
     }
 
@@ -241,6 +245,11 @@ public final class StorageService {
         return io;
     }
 
+    /** Bounded volatile read model for the synchronous direct item inventory. */
+    public com.ggrgg.simpleinfinistorage.automation.DirectInventoryProjection directInventory() {
+        return directItems;
+    }
+
     public void drainServerTasks() {
         Runnable task;
         while ((task = serverTasks.poll()) != null) {
@@ -306,6 +315,7 @@ public final class StorageService {
 
     private void stop() {
         stopping = true;
+        directItems.stop();
         io.clear();
         if (engine == null) {
             return;

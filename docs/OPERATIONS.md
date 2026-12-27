@@ -127,13 +127,24 @@ operation, so breaking it, a conflicting second loaded main, or a topology chang
 in the same cached handler reference.
 
 The facade has one virtual slot per stored type in current directory order plus one trailing
-empty insertion slot. A stored slot shows an exact representative stack with count capped to
-the item's normal maximum stack size; a cold key may read empty briefly while its canonical
-bytes are fetched asynchronously. Inserting into any valid slot routes the offered stack's
-complete identity to the engine; extraction from a stored slot yields at most one normal
-maximum stack. Single calls therefore never wrap a 64-bit amount into an `int` or hand out an
-oversized stack. Repeated calls can drain large amounts, and the terminal still shows exact
-amounts.
+empty insertion slot. A stored slot shows an exact representative stack with count saturated
+at `Integer.MAX_VALUE`, and `getSlotLimit` reports the same saturated ceiling. This is the
+wide-count form explicitly permitted by `IItemHandler` for reading; it lets Jade and similar
+display consumers show 65 or 128 units instead of one stack. Insertion into any valid slot
+routes the offered stack's complete identity to the engine; `extractItem` still yields at
+most one normal maximum stack per call. Repeated calls drain large amounts without wrapping a
+signed 64-bit amount into an `int`, and the terminal continues to show exact long amounts.
+
+To make post-restart synchronous reads work, eligible records are proactively warmed when a
+main binds/loads. Decoded representative stacks live in a volatile access-ordered projection
+capped at **16,384 identities per server service**, read in database batches of at most 512
+off-thread. The projection is not saved, is not authoritative and is cleared at stop. Records
+above the configured exposure limit are not warmed; records above the projection bound or a
+cold key still in flight fall back to lazy prefetch and may briefly read empty. The engine's
+4096-entry hot-key cache and its measured baseline are unchanged. This read model addresses
+first-scan emptiness and wide display counts only; Create Stock's upstream per-slot limit of
+one normal stack still applies, so full infinite-count Create stock integration is not
+claimed.
 
 - At `typeCount == limit`, reads, top-ups of existing identities and extractions still work;
   inserting a new identity is refused with the whole stack returned.

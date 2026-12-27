@@ -28,9 +28,13 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Standard item-handler view of a main storage block or a valid Extender. Slots are virtual:
- * each non-empty slot shows one stored type with its count capped to that item's normal maximum
- * stack size, while insertion goes to the engine under the offered stack's exact identity.
- * Amounts remain 64-bit in the engine; one call never moves more than a normal stack.
+ * each stored-type slot shows its exact representative stack with count saturated to the
+ * {@code IItemHandler} int ceiling (the interface explicitly permits counts above the item's
+ * normal maximum stack size). Insertion goes to the engine under the offered stack's exact
+ * identity. A synchronous read model ({@link DirectInventoryProjection}) keeps decoded
+ * representative stacks for records eligible for direct exposure, so post-restart display mods
+ * do not see transient cold-key empties. Amounts remain 64-bit in the engine; extraction still
+ * returns at most one normal stack per call.
  *
  * <p>The view is exposed only while the bound record is ready and has at most the configured
  * number of distinct types ({@code -1} removes that limit). At the inclusive limit existing
@@ -67,15 +71,13 @@ public final class DirectStorageHandler implements IItemHandler {
         return new DirectStorageHandler(serverLevel, pos.immutable());
     }
 
-    private record View(StorageEngine engine, RecordId recordId, int types, long limit) {
+    private record View(StorageEngine engine, RecordId recordId, DirectInventoryProjection projection,
+                        int types, long limit) {
         int slots() {
             // One slot per stored type plus a trailing empty slot so pipes that only insert into
             // empty slots can still introduce a type. Insertion is routed by offered identity.
             return types < Integer.MAX_VALUE ? types + 1 : types;
         }
-    }
-
-    private record Decoded(CanonicalKey key, ItemStack unit) {
     }
 
     @Nullable
@@ -113,7 +115,7 @@ public final class DirectStorageHandler implements IItemHandler {
         if (limit >= 0L && types > limit) {
             return null;
         }
-        return new View(engine, recordId, types, limit);
+        return new View(engine, recordId, service.directInventory(), types, limit);
     }
 
     @Override
@@ -132,12 +134,15 @@ public final class DirectStorageHandler implements IItemHandler {
         if (type == null || type.amount() <= 0L) {
             return ItemStack.EMPTY;
         }
-        Decoded decoded = decode(view.engine, type);
+        DirectInventoryProjection.DecodedStack decoded = decode(view, type);
         if (decoded == null) {
             return ItemStack.EMPTY;
         }
-        int visible = (int) Math.min(type.amount(), decoded.unit.getMaxStackSize());
-        return visible <= 0 ? ItemStack.EMPTY : decoded.unit.copyWithCount(visible);
+        // IItemHandler exposes int counts only. Keep the exact representative stack and saturate
+        // the visible count at Integer.MAX_VALUE so display mods see as much as the interface
+        // can carry; extraction below continues to obey the normal per-stack limit.
+        int visible = (int) Math.min(type.amount(), Integer.MAX_VALUE);
+        return visible <= 0 ? ItemStack.EMPTY : decoded.unit().copyWithCount(visible);
     }
 
     @Override
@@ -189,19 +194,19 @@ public final class DirectStorageHandler implements IItemHandler {
         if (type == null || type.amount() <= 0L) {
             return ItemStack.EMPTY;
         }
-        Decoded decoded = decode(view.engine, type);
+        DirectInventoryProjection.DecodedStack decoded = decode(view, type);
         if (decoded == null) {
             return ItemStack.EMPTY;
         }
-        int requested = (int) Math.min((long) amount, Math.min(type.amount(), decoded.unit.getMaxStackSize()));
+        int requested = (int) Math.min((long) amount, Math.min(type.amount(), decoded.unit().getMaxStackSize()));
         if (requested <= 0) {
             return ItemStack.EMPTY;
         }
-        AmountResult result = view.engine.extract(view.recordId, decoded.key, requested, simulate);
+        AmountResult result = view.engine.extract(view.recordId, decoded.key(), requested, simulate);
         if (!result.ok() || result.accepted() <= 0L) {
             return ItemStack.EMPTY;
         }
-        return decoded.unit.copyWithCount((int) result.accepted());
+        return decoded.unit().copyWithCount((int) result.accepted());
     }
 
     @Override
@@ -210,7 +215,9 @@ public final class DirectStorageHandler implements IItemHandler {
         if (view == null || slot < 0 || slot >= view.slots()) {
             return 0;
         }
-        return 64;
+        // One virtual slot represents an engine amount up to the signed 64-bit ceiling; the
+        // closest IItemHandler representation is a saturated int slot limit.
+        return Integer.MAX_VALUE;
     }
 
     @Override
@@ -235,10 +242,19 @@ public final class DirectStorageHandler implements IItemHandler {
     }
 
     @Nullable
-    private Decoded decode(StorageEngine engine, StorageEngine.TypeView type) {
+    private DirectInventoryProjection.DecodedStack decode(View view, StorageEngine.TypeView type) {
+        DirectInventoryProjection projection = view.projection;
+        DirectInventoryProjection.DecodedStack warmed = projection.get(type.keyId());
+        if (warmed != null) {
+            return warmed;
+        }
+        StorageEngine engine = view.engine;
         byte[] bytes = engine.cachedKey(type.keyId());
         if (bytes == null) {
             engine.prefetchKey(type.keyId());
+            // A late or evicted read asks the projection to warm this record again. The request
+            // is idempotent and never blocks this synchronous handler call.
+            projection.request(view.recordId);
             return null;
         }
         Optional<ItemStack> parsed = ItemKeyCodec.decode(bytes, level.registryAccess());
@@ -247,6 +263,9 @@ public final class DirectStorageHandler implements IItemHandler {
         }
         ItemStack unit = parsed.get();
         unit.setCount(1);
-        return new Decoded(new CanonicalKey(bytes, type.itemId()), unit);
+        DirectInventoryProjection.DecodedStack decoded =
+                new DirectInventoryProjection.DecodedStack(new CanonicalKey(bytes, type.itemId()), unit);
+        projection.put(type.keyId(), decoded);
+        return decoded;
     }
 }

@@ -410,13 +410,25 @@ or the record crosses the ceiling.
 
 The view has one virtual slot per stored type in directory order plus a trailing empty
 insertion slot. A stored slot shows a decoded representative ItemStack of the full identity,
-with its visible count capped at the item's maximum stack size. Insertion into any valid slot
+with its visible count saturated at `Integer.MAX_VALUE` (the `IItemHandler` count is an int
+and may legally exceed the item's maximum stack size). `getSlotLimit` reports the same
+saturated ceiling. Insertion into any valid slot
 is routed by the offered full identity to the engine; it does not have to match the displayed
 slot. Extraction removes at most one normal maximum stack of that slot's identity. These are
 transfer views only: the engine keeps authoritative signed 64-bit amounts and fixed-size
-block-entity data is unchanged. A cold canonical key triggers asynchronous prefetch and the
-affected read or extraction returns empty/no movement until warm; no handler call blocks on
-disk.
+block-entity data is unchanged.
+
+ADR-040 adds a bounded, volatile synchronous read projection so display and stock-scanning
+mods do not see cold-key placeholders on their first scan after a restart. Eligible loaded
+records are queued when a main binds/loads; missing canonical keys are read in batches of at
+most 512 off-thread through the engine's read-only path, then decoded on the server thread
+into count-one representative stacks. An access-ordered cache holds at most 16,384 decoded
+identities across the service. It is not persisted, never contains authoritative amounts,
+and is discarded at stop. A cache miss falls back to non-blocking prefetch and requeues the
+record; only that fallback can return a transient empty/no-movement result until warm. The
+engine's measured 4096-entry hot-key cache is unchanged. Above the int ceiling the generic
+view saturates rather than fabricating a longer `ItemStack`; exact long amounts remain in the
+engine and terminal. Create Stock's own per-slot limit is not removed by this projection.
 
 The direct view is available while the record is ready and its distinct type count is at or
 below `automation.maxSearchableTypes` (historical key name; default 10000, `-1` disables).
