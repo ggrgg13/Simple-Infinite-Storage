@@ -20,7 +20,7 @@ index. Newly discovered engineering gaps Q-18/Q-19 are recorded there as open.
 | 3 | Storage engine core | 7 | 5 | In progress — core/persistence/lifecycle/measured baseline pass; broader adversarial and block-burst stress open |
 | 4 | Main block interface & crafting | 4 | 0 | Implemented; protocol/live UI/batch/race acceptance tests open |
 | 5 | Records, commands & copying | 4 | 3 | Admin list/inspect/give/delete pass on live dispatcher; copy-burst link to ENG-07 open |
-| 6 | I/O block (sole automation gateway) | 6 | 3 | In progress — selector model, port persistence, insert-only input and bounded output pass embedded tests; third-party pipe/stress open |
+| 6 | I/O block (dedicated ungated gateway) | 6 | 3 | In progress — selector model, port persistence, insert-only input, bounded output and ADR-039 independence from the direct-inventory type limit pass embedded tests; third-party pipe/stress open |
 | 7 | Extender block | 4 | 0 | Implemented; full topology/chunk-transition/scale tests open |
 | 8 | Hardening, scale & release | 5 | 1 | In progress — operations guide and offline backup rehearsal done; load/crash/failure UX/release open |
 | — | **Total** | **42** | **21** | |
@@ -468,7 +468,15 @@ deletes the record. Automation-crafted copy bursts are covered in ENG-07.
 
 ---
 
-## Phase 6 — I/O block: the sole automation gateway
+## Phase 6 — I/O block: the dedicated ungated automation gateway
+
+> **Current amendment (ADR-039):** main blocks and valid Extenders now separately expose a
+> standard direct item inventory while a record is at or below `automation.maxSearchableTypes`
+> (default 10000; `-1` disables), with existing types still usable at the ceiling and the whole
+> direct facade closed above it. The I/O block is never bound by this limit: passive input,
+> bounded fair search output and exact output work at every type count. Statements below that
+> the main block or Extenders expose no item handler, or that automation can only use the I/O
+> block, describe the superseded ADR-017/022 baseline and are kept as history.
 
 > **Current amendment (ADR-028, UI/art/gate amended by ADR-029/ADR-030/ADR-031):** the gateway now has six independent faces, passive input
 > with no speed limit, and per-face visual output classification (two ghost rows plus an

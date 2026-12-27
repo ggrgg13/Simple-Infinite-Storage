@@ -8,9 +8,10 @@ behind each checked item and the remaining gaps.
 
 **Simple Infinite Storage** — a NeoForge mod for **Minecraft 1.21.1**. One storage block holds
 unlimited items and item types, works as a crafting table, and keeps its contents in a
-save-scoped database. Automation uses only a dedicated **I/O block** (input unconditional,
-output selector-driven by us). An **Extender block** can later extend one main block's
-structure. Delivery order: main block first and verified, then I/O, then Extender.
+save-scoped database. Automation has two surfaces: the main block and valid **Extender**
+blocks expose a direct item inventory while the record is within the configured distinct-type
+limit, and a dedicated **I/O block** provides ungated insert-only input plus selector-driven
+active output. Delivery order: main block first and verified, then I/O, then Extender.
 
 | Thing | Value |
 |---|---|
@@ -66,7 +67,7 @@ commit generated output, dev runs, database files or a broken build. Do not push
 
 The storage engine, main block terminal/crafting, administration commands and copying recipe,
 I/O port with built-in selectors, and Extender structure logic are implemented. The JUnit and
-embedded-server integration suite is green (75 tests). The terminal now uses a compact
+embedded-server integration suite is green (78 tests). The terminal now uses a compact
 caption-free vanilla container UI with a real 3x3 crafting grid, screen-height-adaptive
 scrollable viewport (1–12 rows), row scrolling and per-block preferences (ADR-027); ghost
 crafting is removed. Shaped recipes are
@@ -106,12 +107,18 @@ enchanted / damaged / container-filled variants are only used for the gap after 
 exhausted. Player inventory still has absolute priority. Crafting auto-refill (`refillCraftingStack`)
 never pulls special-component variants from storage; manual terminal withdrawals and the explicit
 JEI transfer fallback still can.
-ADR-035 separates exact I/O extraction from content search. An exact full-identity whitelist
-ghost or migrated legacy exact stored type uses canonical/exact-key lookup with no directory
-scan. Search-based output faces pause when a record has more than
-`automation.maxSearchableTypes` distinct stored types (default 10000; `-1` disables; exactly
-the limit is still allowed). Input, terminals, crafting and JEI remain available, and direct
-exact extraction continues above the limit. A pause or resume is logged once per output face.
+ADR-039 supersedes ADR-035's I/O pause rule. `automation.maxSearchableTypes` (historical key
+name, default 10000, `-1` disables) now gates only the direct item inventory exposed by the
+main storage block and valid Extenders while the record is ready. Each stored type has one
+virtual slot showing its representative stack with count capped to that item's maximum stack
+size, followed by one empty insertion slot; insertion is routed by the offered full identity
+and each call moves at most a normal stack while the engine retains 64-bit amounts. At the
+inclusive limit existing types remain readable, insertable and extractable but a new type is
+refused. If another path takes the record above the limit, every operation through an already
+obtained direct handler is refused (zero slots) until the count returns to the limit. The
+dedicated I/O block is never bound by this limit: its passive input, search-based output and
+exact output all continue above it. The I/O output still keeps the ADR-035 direct
+canonical/exact-key fast path versus bounded fair search as an efficiency choice.
 ADR-036 adds native optional crafting recipe transfer for the terminal in EMI and REI alongside
 JEI. All three viewers send only the session id and bounded recipe id to the unchanged server
 planner; JEI, EMI and REI are compileOnly APIs and are neither bundled nor required. EMI and
@@ -177,11 +184,16 @@ Details and rationale are in the docs; these are the short form every change mus
   count excluded); fingerprints only accelerate, full bytes confirm. Amounts are signed
   64-bit, engine-checked before writing (never unchecked SQL arithmetic); overflow refuses the
   excess, never wraps, truncates or deletes it silently.
-- **I/O is the only automation gateway.** Main block and Extenders expose no item-handler
-  inventory. Input is an unconditional insert-only endpoint; output is active and driven only
-  by our own selectors; other mods never enumerate stored contents, only accept or refuse the
-  concrete stacks we offer. Speed adjustable, config maximum default unlimited; output still
-  bounded per tick by target acceptance and an internal work budget.
+- **Two automation surfaces, one authority.** Main blocks and valid Extenders expose the
+  standard direct item inventory on all faces while ready and at or below
+  `automation.maxSearchableTypes` (default 10000; `-1` disables). Above the limit the direct
+  facade exposes zero slots and refuses every operation; at the limit existing identities can
+  still be inserted/extracted but a new type is refused. The dedicated I/O block is independent
+  of that limit: its external surface is an unconditional insert-only endpoint with no stored
+  contents listed, while output is active and selector-driven by our own code. I/O speed is
+  adjustable with config maximum default unlimited; output remains bounded per tick by target
+  acceptance, its fair cursors and an internal work budget. Every path still goes through the
+  one storage engine; no third party writes the database or owns a copy of the contents.
 - **Copying.** Config switch default enabled. Creative pick-block copies a bound block;
   survival crafts a fresh unbound block (no id until placed) with a bound block into two bound
   blocks of the same id. Copies share one record; they never copy item data.

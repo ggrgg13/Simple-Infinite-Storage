@@ -1,0 +1,252 @@
+package com.ggrgg.simpleinfinistorage.automation;
+
+import java.util.Optional;
+
+import com.ggrgg.simpleinfinistorage.block.ExtenderBlock;
+import com.ggrgg.simpleinfinistorage.block.MainStorageBlock;
+import com.ggrgg.simpleinfinistorage.block.MainStorageBlockEntity;
+import com.ggrgg.simpleinfinistorage.config.ModConfig;
+import com.ggrgg.simpleinfinistorage.item.ItemKeyCodec;
+import com.ggrgg.simpleinfinistorage.runtime.StorageService;
+import com.ggrgg.simpleinfinistorage.storage.AmountResult;
+import com.ggrgg.simpleinfinistorage.storage.CanonicalKey;
+import com.ggrgg.simpleinfinistorage.storage.RecordId;
+import com.ggrgg.simpleinfinistorage.storage.StorageEngine;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.neoforged.neoforge.items.IItemHandler;
+
+import org.jetbrains.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Standard item-handler view of a main storage block or a valid Extender. Slots are virtual:
+ * each non-empty slot shows one stored type with its count capped to that item's normal maximum
+ * stack size, while insertion goes to the engine under the offered stack's exact identity.
+ * Amounts remain 64-bit in the engine; one call never moves more than a normal stack.
+ *
+ * <p>The view is exposed only while the bound record is ready and has at most the configured
+ * number of distinct types ({@code -1} removes that limit). At the inclusive limit existing
+ * types remain readable and insertable, but a new type is refused. If another path takes the
+ * record above the limit, every operation on this view is refused until the count falls back.
+ * The dedicated I/O block is independent of this gate.
+ */
+public final class DirectStorageHandler implements IItemHandler {
+    private static final Logger LOGGER = LoggerFactory.getLogger("SimpleInfiniteStorage/DirectInventory");
+
+    private final ServerLevel level;
+    private final BlockPos pos;
+
+    private DirectStorageHandler(ServerLevel level, BlockPos pos) {
+        this.level = level;
+        this.pos = pos;
+    }
+
+    /**
+     * Called for every item-handler capability query on a main block or Extender. Returning a
+     * live, self-gating view even above the limit avoids stale cached nulls: callers always see
+     * zero slots when the storage is unavailable and the real inventory once it becomes eligible.
+     */
+    @Nullable
+    public static IItemHandler getCapability(Level level, BlockPos pos, BlockState state,
+                                             @Nullable BlockEntity blockEntity, @Nullable Direction side) {
+        if (!(level instanceof ServerLevel serverLevel)) {
+            return null;
+        }
+        StorageService service = StorageService.current();
+        if (service == null || !service.available()) {
+            return null;
+        }
+        return new DirectStorageHandler(serverLevel, pos.immutable());
+    }
+
+    private record View(StorageEngine engine, RecordId recordId, int types, long limit) {
+        int slots() {
+            // One slot per stored type plus a trailing empty slot so pipes that only insert into
+            // empty slots can still introduce a type. Insertion is routed by offered identity.
+            return types < Integer.MAX_VALUE ? types + 1 : types;
+        }
+    }
+
+    private record Decoded(CanonicalKey key, ItemStack unit) {
+    }
+
+    @Nullable
+    private View view() {
+        StorageService service = StorageService.current();
+        if (service == null || !service.available() || !level.isLoaded(pos)) {
+            return null;
+        }
+        BlockState state = level.getBlockState(pos);
+        RecordId recordId;
+        if (state.getBlock() instanceof MainStorageBlock) {
+            if (!(level.getBlockEntity(pos) instanceof MainStorageBlockEntity entity) || entity.isRemoved()) {
+                return null;
+            }
+            recordId = entity.recordId();
+        } else if (state.getBlock() instanceof ExtenderBlock) {
+            var resolution = service.structures().resolveExtender(level, pos);
+            recordId = resolution.valid() ? resolution.recordId() : null;
+        } else {
+            return null;
+        }
+        if (recordId == null) {
+            return null;
+        }
+        StorageEngine engine = service.engine();
+        if (engine == null) {
+            return null;
+        }
+        if (engine.stateOf(recordId) != StorageEngine.State.READY) {
+            engine.loadRecord(recordId);
+            return null;
+        }
+        long limit = ModConfig.MAX_SEARCHABLE_TYPES.get();
+        int types = engine.typeCount(recordId);
+        if (limit >= 0L && types > limit) {
+            return null;
+        }
+        return new View(engine, recordId, types, limit);
+    }
+
+    @Override
+    public int getSlots() {
+        View view = view();
+        return view == null ? 0 : view.slots();
+    }
+
+    @Override
+    public ItemStack getStackInSlot(int slot) {
+        View view = view();
+        if (view == null || view.types <= 0 || slot < 0 || slot >= view.types) {
+            return ItemStack.EMPTY;
+        }
+        StorageEngine.TypeView type = view.engine.typeAt(view.recordId, slot);
+        if (type == null || type.amount() <= 0L) {
+            return ItemStack.EMPTY;
+        }
+        Decoded decoded = decode(view.engine, type);
+        if (decoded == null) {
+            return ItemStack.EMPTY;
+        }
+        int visible = (int) Math.min(type.amount(), decoded.unit.getMaxStackSize());
+        return visible <= 0 ? ItemStack.EMPTY : decoded.unit.copyWithCount(visible);
+    }
+
+    @Override
+    public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
+        if (stack == null || stack.isEmpty()) {
+            return stack == null ? ItemStack.EMPTY : stack;
+        }
+        View view = view();
+        if (view == null || slot < 0 || slot >= view.slots()) {
+            return stack;
+        }
+        CanonicalKey key;
+        try {
+            key = ItemKeyCodec.encode(stack, level.registryAccess());
+        } catch (RuntimeException e) {
+            LOGGER.warn("could not encode offered stack for direct storage insertion: {}", e.toString());
+            return stack;
+        }
+        if (view.limit >= 0L && view.types >= view.limit) {
+            // At the inclusive ceiling only an already stored identity may be topped up. A cold
+            // existing key first asks the engine to fetch its bytes and is retried by the caller.
+            AmountResult existing = view.engine.getAmount(view.recordId, key);
+            if (!existing.ok() || existing.amount() <= 0L) {
+                return stack;
+            }
+        }
+        int requested = stack.getCount();
+        AmountResult result = simulate
+                ? view.engine.simulateInsert(view.recordId, key, requested)
+                : view.engine.insert(view.recordId, key, requested);
+        if (!result.ok() || result.accepted() <= 0L) {
+            return stack;
+        }
+        int accepted = (int) Math.min(requested, result.accepted());
+        int remainder = requested - accepted;
+        return remainder <= 0 ? ItemStack.EMPTY : stack.copyWithCount(remainder);
+    }
+
+    @Override
+    public ItemStack extractItem(int slot, int amount, boolean simulate) {
+        if (amount <= 0) {
+            return ItemStack.EMPTY;
+        }
+        View view = view();
+        if (view == null || view.types <= 0 || slot < 0 || slot >= view.types) {
+            return ItemStack.EMPTY;
+        }
+        StorageEngine.TypeView type = view.engine.typeAt(view.recordId, slot);
+        if (type == null || type.amount() <= 0L) {
+            return ItemStack.EMPTY;
+        }
+        Decoded decoded = decode(view.engine, type);
+        if (decoded == null) {
+            return ItemStack.EMPTY;
+        }
+        int requested = (int) Math.min((long) amount, Math.min(type.amount(), decoded.unit.getMaxStackSize()));
+        if (requested <= 0) {
+            return ItemStack.EMPTY;
+        }
+        AmountResult result = view.engine.extract(view.recordId, decoded.key, requested, simulate);
+        if (!result.ok() || result.accepted() <= 0L) {
+            return ItemStack.EMPTY;
+        }
+        return decoded.unit.copyWithCount((int) result.accepted());
+    }
+
+    @Override
+    public int getSlotLimit(int slot) {
+        View view = view();
+        if (view == null || slot < 0 || slot >= view.slots()) {
+            return 0;
+        }
+        return 64;
+    }
+
+    @Override
+    public boolean isItemValid(int slot, ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return false;
+        }
+        View view = view();
+        if (view == null || slot < 0 || slot >= view.slots()) {
+            return false;
+        }
+        try {
+            CanonicalKey key = ItemKeyCodec.encode(stack, level.registryAccess());
+            if (view.limit >= 0L && view.types >= view.limit) {
+                AmountResult existing = view.engine.getAmount(view.recordId, key);
+                return existing.ok() && existing.amount() > 0L;
+            }
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    @Nullable
+    private Decoded decode(StorageEngine engine, StorageEngine.TypeView type) {
+        byte[] bytes = engine.cachedKey(type.keyId());
+        if (bytes == null) {
+            engine.prefetchKey(type.keyId());
+            return null;
+        }
+        Optional<ItemStack> parsed = ItemKeyCodec.decode(bytes, level.registryAccess());
+        if (parsed.isEmpty()) {
+            return null;
+        }
+        ItemStack unit = parsed.get();
+        unit.setCount(1);
+        return new Decoded(new CanonicalKey(bytes, type.itemId()), unit);
+    }
+}

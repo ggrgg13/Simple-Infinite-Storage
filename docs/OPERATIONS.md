@@ -26,16 +26,18 @@ The generated file is `config/simple_infinite_storage-common.toml`:
 | `storage.copyingEnabled` | `true` | Enables creative pick-block copies and the survival fresh+bound → two bound recipe. Disabling refuses new copies/placements of an already-bound item while leaving existing copies and records untouched. Placement refuses without consuming the item. |
 | `storage.strictDurability` | `false` | When `true`, each operation waits for its durable SQLite commit before being acknowledged (measured ~3.45 ms/op here, zero acknowledged-loss window). When `false`, operations apply in memory and group commit flushes at tick end and before chunk data is written. |
 | `automation.maxOutputSpeed` | `-1` | Config ceiling for per-port output items/tick; `-1` means no config ceiling. |
-| `automation.maxSearchableTypes` | `10000` | Maximum distinct stored types in one record for search-based I/O output. Above it those output faces pause; input and direct exact whitelist extraction continue. `-1` disables the limit. |
+| `automation.maxSearchableTypes` | `10000` | Historical key name. Maximum distinct stored types in one record for the direct item inventory exposed by main storage blocks and valid Extenders. At the limit existing types remain usable but a new type is refused; above it the direct inventory exposes zero slots until the count drops back. Does not restrict the I/O block. `-1` disables the limit. |
 
 Changing config never deletes, splits or migrates records. The copying switch is read at
 placement/copy time; existing copies continue to work after it is disabled.
-The search limit is read on each output attempt; after the effective config is reloaded or the
-server restarted with a changed value, subsequent attempts use it without migrating or
-re-saving the port. It counts distinct stored types (item plus components), not total item
-units, and `10000` itself is still allowed. Only automatic output that needs to search stored
-contents is paused above the limit. Passive input, the player terminal, crafting and explicit
-JEI transfers are not restricted by it.
+The type limit is read on each direct-inventory operation; a reloaded/changed value applies
+without migrating or re-saving records or ports. It counts distinct stored types (item plus
+components), not total item units, and `10000` itself is still allowed. At the inclusive
+ceiling existing types can still be read, topped up and extracted through main/Extender, but
+inserting a new identity is refused. If another path raises the count above the limit, the
+direct inventory is unavailable until other permitted operations bring the count back to the
+limit. The dedicated I/O block's input and output are never restricted by this value, and the
+player terminal, crafting, JEI and admin commands are also unaffected.
 
 ## Database location, schema and backup
 
@@ -91,19 +93,20 @@ whole-port output passes (`1` = every tick, `20` = once per second). Invalid num
 red notice and are not sent. Earlier single-face documentation below is historical.
 
 - Input capability has one placeholder slot that always reports empty; extraction always
-  returns empty. Input accepts any offered stack under its exact identity, limited by input
-  allowance, 64-bit headroom and honest readiness. Refused parts stay with the caller.
+  returns empty. Input accepts any offered stack under its exact identity on an enabled face,
+  limited only by 64-bit headroom and honest readiness; passive input has no rate allowance.
+  Refused parts stay with the caller.
 - Output is active and selector-driven. The configured target face must point at an adjacent
   block exposing a standard item handler; only concrete stack insertion is attempted on it.
   Storage is decremented for accepted delivery and any unaccepted remainder is returned.
-- **Large-record safeguard (ADR-035).** A migrated exact stored-type output and a whitelist
+- **Direct exact output path (ADR-035, retained by ADR-039).** A migrated exact stored-type
+  output and a whitelist
   ghost row with both component and durability matching enabled are direct exact extractions:
   their canonical identities are looked up without enumerating stored types. Any text search
-  (`*`, `#tag`, `@modid`), inexact ghost matching or other rule requiring content search is
-  paused for that face when the record has more types than `automation.maxSearchableTypes`.
-  Blacklist ghosts may still veto direct candidates. A mixed rule containing any search or
-  inexact positive term is treated as search-based as a whole. Pausing and resuming are each
-  logged once per face, and the first cold exact key may need a tick or more to load.
+  (`*`, `#tag`, `@modid`), inexact ghost matching or other rule requiring content search uses
+  the bounded fair cursor below, at every record size. The I/O block is never paused by
+  `automation.maxSearchableTypes`. Blacklist ghosts may still veto direct candidates, and the
+  first cold exact key may need a tick or more to load.
 - Built-in selector kinds (JSON `"kind"`): `all`, `item` (`id`), `tag` (`id` item tag),
   `type` (`keyId` durable exact stored type), `amount` (`op` = gte/gt/lte/lt/eq, `value`),
   `list` (`include`/`exclude` arrays of `item`/`tag`/`type` patterns and optional
@@ -113,6 +116,36 @@ red notice and are not sent. Earlier single-face documentation below is historic
   and logs an error instead of crashing or deleting data.
 - Per-port tick budgets: up to 256 directory candidates examined, 16 target offers, 256 target
   slots per offer. Refusing targets trigger exponential backoff. Tags resolve live each tick.
+
+## Direct inventory on main blocks and Extenders
+
+Main blocks and valid Extenders expose NeoForge's standard `IItemHandler` capability on every
+face while the bound record is ready and its type count is at or below
+`automation.maxSearchableTypes`. Unbound mains, invalid Extenders and unavailable records
+expose zero slots. An Extender resolves the unique loaded main of its component on each
+operation, so breaking it, a conflicting second loaded main, or a topology change is reflected
+in the same cached handler reference.
+
+The facade has one virtual slot per stored type in current directory order plus one trailing
+empty insertion slot. A stored slot shows an exact representative stack with count capped to
+the item's normal maximum stack size; a cold key may read empty briefly while its canonical
+bytes are fetched asynchronously. Inserting into any valid slot routes the offered stack's
+complete identity to the engine; extraction from a stored slot yields at most one normal
+maximum stack. Single calls therefore never wrap a 64-bit amount into an `int` or hand out an
+oversized stack. Repeated calls can drain large amounts, and the terminal still shows exact
+amounts.
+
+- At `typeCount == limit`, reads, top-ups of existing identities and extractions still work;
+  inserting a new identity is refused with the whole stack returned.
+- If terminal/crafting, I/O input, an admin command or another path raises the count above the
+  limit, every direct-handler read/simulation/insertion/extraction is refused (zero slots).
+  The direct handler recovers when another permitted path lowers the count back to the limit.
+- `-1` removes the ceiling completely. A value of `0` permits no new type through the direct
+  facade.
+- The I/O block's insert-only input and active output are independent of this section and work
+  at any type count. Vanilla hopper insertion through an Extender and hopper extraction from a
+  main block are verified in the embedded-server tests; other pipe/logistics mods remain
+  unverified on a live server.
 
 ## Extender and terminal behaviour
 
@@ -193,7 +226,8 @@ recipe and is not part of this tag list.
   optimise the directory or accept this supported scale for the release.
 - Amounts per type are signed 64-bit; overflow refuses the excess, never wraps or deletes.
 - Third-party pipe/logistics compatibility and Linux real-jar execution remain unverified
-  (Q-19). Vanilla hopper push and chest output are verified on the embedded server.
+  (Q-19). Vanilla hopper push, vanilla hopper pull through the direct inventory and chest
+  output through the I/O block are verified on the embedded server.
 - The terminal runs on a real vanilla menu; the main take/deposit/craft paths were exercised
   in the graphical Prism client on Windows (2026-12). Mouse Wheelie is Fabric-only on its
   pinned line; a native NeoForge slot-interaction mod has not yet been run against it (Q-20).

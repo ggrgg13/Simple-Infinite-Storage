@@ -3,6 +3,7 @@ package com.ggrgg.simpleinfinistorage.block;
 import com.ggrgg.simpleinfinistorage.runtime.StorageService;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.ItemInteractionResult;
@@ -15,13 +16,35 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 
 /**
- * Topology-only block. It has no block entity, no record id and no inventory; right-clicking asks
- * the structure service for the unique loaded main in its face-connected component. Breaking it
- * is ordinary block removal and never touches storage data.
+ * Topology-only block. It has no block entity, record id or storage of its own; right-clicking
+ * asks the structure service for the unique loaded main in its face-connected component, and
+ * its item-handler capability proxies that main's gated direct inventory. Breaking it is
+ * ordinary block removal and never touches storage data.
  */
 public final class ExtenderBlock extends Block {
     public ExtenderBlock(Properties properties) {
         super(properties);
+    }
+
+    @Override
+    protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean movedByPiston) {
+        super.onPlace(state, level, pos, oldState, movedByPiston);
+        invalidateStructure(level);
+    }
+
+    @Override
+    protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
+        invalidateStructure(level);
+        super.onRemove(state, level, pos, newState, movedByPiston);
+    }
+
+    private static void invalidateStructure(Level level) {
+        if (level instanceof ServerLevel serverLevel) {
+            StorageService service = StorageService.current();
+            if (service != null) {
+                service.structures().invalidate(serverLevel.dimension());
+            }
+        }
     }
 
     @Override

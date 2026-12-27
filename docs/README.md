@@ -13,7 +13,7 @@ limits, measurements, plans and the history of decisions.
 **Implemented, under verification and hardening (2026-12).** The NeoForge 1.21.1 project,
 storage engine, compact terminal with a real vanilla crafting grid, commands/copying, I/O port
 with built-in selectors, and Extender structure logic exist under `src/`. Unit and
-embedded-server integration tests pass (75 tests); the release jar bundles SQLite, started a
+embedded-server integration tests pass (78 tests); the release jar bundles SQLite, started a
 real installed NeoForge server on Windows, the earlier terminal pass was exercised in the
 graphical Prism client, and the new compact real-crafting UI was observed rendering there
 (ADR-026/027). Shaped recipes are tag-driven (ADR-025). Twenty-one of 42
@@ -25,9 +25,12 @@ adds whole-port output frequency in ticks alongside output speed (ADR-031). Star
 [`ROADMAP.md`](ROADMAP.md), then measured results in [`PERFORMANCE.md`](PERFORMANCE.md).
 Mod release versioning is single-sourced from `mod_version` in `gradle.properties`; the build
 checks the jar filename, manifest and embedded NeoForge metadata for agreement (ADR-034).
-I/O output now distinguishes direct exact extraction from search: above the configured
-`automation.maxSearchableTypes` limit only search-based faces pause, while input and exact
-whitelist extraction continue (ADR-035).
+The main storage block and valid Extenders directly expose a standard item inventory while
+the record is at or below `automation.maxSearchableTypes` (default 10000; `-1` disables).
+At the ceiling existing types remain accessible but a new type is refused; above it the
+direct inventory closes until the count returns. The dedicated I/O block is independent of
+that limit: its passive input, bounded fair search output and exact output all continue above
+it (ADR-039, superseding ADR-035's I/O pause rule).
 Optional terminal crafting recipe transfer now supports the mainstream NeoForge 1.21.1 recipe
 viewers JEI, EMI and REI through their official compile-only APIs; none is bundled or required
 (ADR-036). The release version is `1.21.1-0.1.0`.

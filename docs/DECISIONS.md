@@ -329,7 +329,7 @@ must be reported honestly. Recipe book/JEI/EMI integration is a later optional i
 
 ## ADR-013 · Automation capability is a virtual-slot view, located on the I/O block
 
-**Status:** Superseded by ADR-022 in substance — historical entry only
+**Status:** Superseded for the I/O block by ADR-022 — historical entry only. ADR-039 later deliberately revives a gated direct virtual inventory on main blocks and valid Extenders, not on the I/O block; the "no automation inventory on main/Extenders" survival clause below is therefore also superseded.
 
 **Superseded in substance by ADR-022 (second design review).** The readable virtual-slot view
 described below is **not** the design. It is kept to explain why the first proposal was
@@ -435,7 +435,7 @@ Extender structure (ADR-018).
 
 ## ADR-017 · The I/O block is the sole automation gateway, bidirectional with adjustable speed
 
-**Status:** Accepted requirement (maintainer design); refined by ADR-021 (input) and ADR-022 (output). First-version selector scope and deferred parts are recorded in ADR-022.
+**Status:** Superseded in part by ADR-039 (2026-12): main blocks and valid Extenders now expose a direct item inventory while within the configured type limit. The I/O block remains a dedicated ungated gateway with adjustable speed; refined by ADR-021 (input) and ADR-022 (output). First-version selector scope and deferred parts are recorded in ADR-022.
 
 **Decision.** Automation cannot insert into or extract from a storage block directly; the
 main block exposes no item capability for it. A dedicated I/O block attaches to a valid main
@@ -548,7 +548,7 @@ another mod's distinctive expression, change our design. This rule is repeated i
 
 ## ADR-021 · Input is unconditional and insert-only; overflow is refused, not deleted
 
-**Status:** Accepted (maintainer answers in the second review)
+**Status:** Accepted (maintainer answers in the second review); direct main/Extender inventory is added separately by ADR-039. The I/O block's own insert-only overflow and remainder rules below are unchanged.
 
 **Decision.** Other automation pushes items into the I/O block through an insert-only
 endpoint. Every offered stack is stored under its exact identity with no filter, whitelist or
@@ -573,7 +573,7 @@ subject to this automation input allowance.
 
 ## ADR-022 · Output is active and selector-driven by our I/O block only
 
-**Status:** Accepted (maintainer answers in the second and third reviews). **Supersedes ADR-013 in substance.** First-version selector scope is fixed below.
+**Status:** Accepted for the I/O block (maintainer answers in the second and third reviews); the exclusive-no-direct-inventory part is superseded by ADR-039. **Supersedes ADR-013 in substance for the I/O block.** First-version selector scope is fixed below.
 
 **Decision.** No mod, pipe or storage bus is given an extraction or content-listing inventory
 for the infinite storage. The main block, Extenders and I/O block expose no readable view of
@@ -1287,7 +1287,7 @@ also inspected directly.
 
 ## ADR-035 · Separate direct exact I/O extraction from search with a configurable type limit
 
-**Status:** Accepted and implemented (maintainer request and follow-up, 2026-12).
+**Status:** Superseded by ADR-039 (2026-12). The direct exact canonical-key output fast path below remains as an efficiency choice; the I/O search pause and `maxSearchableTypes` guard no longer exist. Kept as history.
 
 **Context.** Reviewing the pinned AE2 and Refined Storage 2 sources showed the useful split:
 their configured exporters target a concrete resource key (extended only by an explicit fuzzy
@@ -1476,3 +1476,73 @@ declares every expanded metadata field (not only version) as an input, and `veri
 checks the packaged licence string and compares embedded `LICENSE` bytes with the root file.
 The corrected JAR reports `license="MIT"`, `version="1.21.1-0.1.0"`,
 `logoFile="icon.png"`, and a matching 1,062-byte `LICENSE`.
+
+## ADR-039 · Direct main/Extender item inventory gated only by the distinct-type limit
+
+**Status:** Accepted and implemented (maintainer clarification and boundary choice, 2026-12).
+**Supersedes ADR-035 in full and the no-direct-inventory exclusivity of ADR-017/022.**
+
+**Context.** ADR-035 read `automation.maxSearchableTypes` as a pause on our I/O block's
+search-based output and kept main blocks and Extenders entirely invisible to item handlers.
+The maintainer corrected that intent: the main storage block, and through it every valid
+Extender, must directly expose an automation inventory so ordinary pipes and hoppers can
+insert and extract until the configured type ceiling. The dedicated I/O block must never be
+bound by that limit. This is a deliberate reversal of the earlier direct-exposure ban, not an
+unregistered capability fix.
+
+**Direct inventory exposure.** `Capabilities.ItemHandler.BLOCK` is registered for the main
+storage block and the Extender block on every side. The main facade resolves its live bound
+record; an Extender facade resolves the unique loaded main of its face-connected component on
+each operation. Unbound mains, invalid Extenders and unavailable records expose zero slots.
+The facade is always returned for those block types and gates itself on every call, so a pipe
+holding the handler across a topology change or a type-count crossing never retains a stale
+usable view.
+
+**Slot and transfer contract.** A ready record at or below the ceiling exposes `typeCount + 1`
+slots: one virtual slot per stored type in directory order, then a trailing empty insertion
+slot so pipes that only fill empty slots can still add items. Reading a stored slot decodes a
+representative stack of that exact item-plus-components identity and shows its count capped at
+that item's maximum stack size. Insertion into any valid slot is routed to the engine under
+the offered stack's complete identity, never by matching the displayed slot. Extraction from
+a stored slot removes at most one normal maximum stack of that slot's type. The engine still
+holds signed 64-bit amounts and remains the sole authority; no ItemStack is the stored truth
+and no amount is truncated. A cold canonical key requests the existing asynchronous prefetch
+and reads/extractions return empty/no movement until warm, so handlers never block the server
+thread on disk.
+
+**Ceiling semantics.** `automation.maxSearchableTypes` keeps its key name for configuration
+compatibility but now applies only to this direct inventory. Its default remains **10000**,
+range `-1..Integer.MAX_VALUE`, and `-1` disables the ceiling. It counts distinct full
+identities, never total units. At the inclusive ceiling (`typeCount == limit`) existing types
+remain readable, can be topped up and can be extracted, while insertion of a new identity is
+refused with the whole offered stack returned as remainder. Below the ceiling any identity may
+be inserted through the facade. If another path (terminal/crafting, I/O block input, commands)
+takes the record above the ceiling, the direct inventory exposes zero slots and refuses all
+reads, simulations, insertions and extractions, including through a handler obtained earlier;
+it recovers automatically once extraction through another permitted path lowers the count back
+to the ceiling. Config value `0` permits no new type; the trailing slot accepts nothing.
+
+**I/O block independence.** The type-limit check and its pause/resume log were removed from the
+I/O output loop. The I/O block's passive insert-only input, its bounded fair search output
+and its exact-whitelist/legacy output all work regardless of record type count. It still
+offers no readable or extractable inventory of stored contents; ADR-021/022/028/030/031 rules
+for its faces, remainders, rate and tick budgets are unchanged. The exact canonical-key path
+remains only because it avoids scanning, not because of any type admission gate.
+
+**Why.** Standard automation can now interact with the main storage as an ordinary item
+inventory while records are of practical size. The accepted cost is that third-party scans
+may enumerate up to the ceiling's virtual slots; above it they see none. Refusing new
+identities at the ceiling keeps the direct facade from pushing itself over its own limit.
+The separate I/O block stays available for large records and for selector-driven delivery.
+
+**Verification.** Full `build` passes **78 tests**, zero failures/errors/skips, including three
+new embedded-server cases in `DirectInventoryGameTest` and the updated `GameFeaturesTest`.
+They cover simulation versus real read/insert/extract, identity routing through the trailing
+slot, per-call stack caps, refusal of a new type at the inclusive ceiling while existing-type
+top-up and extraction still succeed, immediate self-gating and recovery of an already-held
+handler across an external insertion/removal, `-1` unlimited mode, main and chained Extender
+proxies, revalidation when a second main creates a conflict, and real vanilla hopper insertion
+through an Extender plus hopper extraction from the main block. The updated I/O test sets the
+limit to 4 with six stored types and confirms search output, passive input and exact output
+all still deliver. Covered by the embedded NeoForge test server; no third-party pipe mod was
+run in a live client/server in this pass.

@@ -44,6 +44,8 @@ hash flooding is handled by hash choice/randomisation, not ignored.
 | Insert one offered stack into storage | Expected O(1) directory work plus persistence amortised over a group commit | Independent of N, A, S. Encoding/confirming the incoming key is proportional to that stack's own data. Rate check O(1) |
 | Insert a brand-new type | Expected O(1) directory append plus one queued key row | No re-sorting of existing types |
 | Bulk direct transfer inside the engine (terminal whole-amount, crafting large batch) | O(1) amount arithmetic per type | One old amount, one new amount, one small delta. No per-item loop or per-item persistence |
+| Direct inventory `getSlots` / stored-slot read | O(1) type count plus O(1) directory index; read decodes one cached canonical key | Cold key returns the empty placeholder and requests the existing async prefetch; never blocks on disk |
+| Direct inventory insert or extract | Expected O(1) key lookup/confirmation for one offered stack plus amortised persistence | Per call moves one concrete stack at most; amounts remain 64-bit. At the ceiling a new-type insert also does one exact presence lookup |
 | Direct exact output (full-identity whitelist ghost or legacy exact stored type) | Expected O(1) fingerprint lookup and full-key confirmation per candidate key | No directory scan; cold resident keys prefetch then retry on a later tick |
 | "All items" and other search-based output rules | Fair cursor over directory entries; at most 256 candidate examinations per face per tick | Does not copy or sort the whole list; currently tag/text/composite/inexact ghost rules share this scan path |
 | Candidate accepted by target | One target simulation/insertion offer; at most 16 offers and 256 target slots per offer per output tick | Bounded by tick work budget; no per-unit target loop beyond materialised stacks |
@@ -73,12 +75,19 @@ rules are:
   inexact ghost row) shares the fair cursor scan: at most 256 directory candidates decoded and
   tested per face per tick. Those rules do not yet use the indexed shortcuts in the original
   planning notes. No rule performs an unbounded pass in one server tick.
-- **Large-record admission guard.** `automation.maxSearchableTypes` (default 10000 distinct
-  types per record, `-1` disables) pauses the search path before any candidate examination or
-  target work when the count is strictly greater than the value. At the exact limit search is
-  still allowed. Direct exact output continues above the limit, so targeted exports remain
-  available without making general content search cheap. The check itself is O(1); each pause
-  and resume is logged once per face.
+- **I/O output has no type-count admission guard.** ADR-039 removed ADR-035's pause. Search
+  output always uses the bounded fair cursor above, and direct exact output keeps its
+  canonical-key fast path as an efficiency choice. `automation.maxSearchableTypes` applies
+  only to the direct item inventory on main blocks and valid Extenders.
+- **Direct-inventory admission guard.** `automation.maxSearchableTypes` (historical key name;
+  default 10000 distinct types per record, `-1` disables) is checked per direct-handler call
+  against O(1) `typeCount`. At or below the inclusive limit the handler exposes `N` virtual
+  type slots plus one empty insertion slot (`N + 1` total) as documented in OPERATIONS. At the ceiling existing
+  identities remain readable/top-up-insertable/extractable while a new identity is refused;
+  above it the facade returns zero slots and refuses every operation without touching the
+  engine. The accepted external cost is that a third-party pipe may enumerate up to the limit's
+  virtual slots at its own polling cadence; our engine adds no per-tick scan, and the separate
+  I/O block remains fully available above the limit. A guard transition causes no database work.
 - **Work is bounded even when speed is unlimited.** "Unlimited" removes the user-configured
   item-rate throttle. It does not remove two physical bounds: (a) a stack can only be delivered
   if the target accepts it, and (b) each tick has an internal work budget for candidate checks
@@ -90,10 +99,10 @@ rules are:
   count update. Output to another inventory necessarily materialises stacks one at a time
   because the target's contract is stacks; that per-stack cost is inherent and bounded by the
   destination and tick budget, not by the total stored amount.
-- **Rate accounting is O(1).** Baseline: separate input and output allowances in items per
-  tick, refilled each tick, unused allowance not banked. Input accepts at most remaining
-  allowance and returns the rest; output emits at most remaining allowance. A blocked input or
-  output does not starve the other direction.
+- **Rate accounting is O(1).** Output has a per-face allowance in items per tick, refilled
+  each tick, unused allowance not banked; it emits at most the remaining allowance. Passive
+  input has no rate allowance under ADR-028 and accepts offered stacks while enabled. Output
+  and input remain independent directions.
 - **Fairness over strict order.** A cursor rotates through candidates so a blocked or busy
   type cannot starve later types forever, and a target that accepts nothing triggers backoff
   instead of a hot loop. After reload the cursor may restart elsewhere: this can change when a

@@ -367,7 +367,7 @@ class GameFeaturesTest {
             return service != null && service.engine().stateOf(id) == StorageEngine.State.READY
                     && service.engine().getAmount(id, iron).amount() == 16L;
         });
-        // The handler never exposes or extracts stored contents.
+        // The I/O port stays insert-only, while the main block now exposes its own direct inventory.
         runOnServer(server, () -> {
             ServerLevel level = overworld(server);
             IItemHandler handler = level.getCapability(Capabilities.ItemHandler.BLOCK, ioPos, Direction.DOWN);
@@ -375,7 +375,7 @@ class GameFeaturesTest {
             assertEquals(1, handler.getSlots());
             assertTrue(handler.getStackInSlot(0).isEmpty());
             assertTrue(handler.extractItem(0, 64, false).isEmpty());
-            assertTrue(level.getCapability(Capabilities.ItemHandler.BLOCK, mainPos, Direction.UP) == null);
+            assertNotNull(level.getCapability(Capabilities.ItemHandler.BLOCK, mainPos, Direction.UP));
             assertTrue(level.getCapability(Capabilities.ItemHandler.BLOCK, ioPos, Direction.UP) != null);
         });
         // Passive input has no rate allowance: a disabled face refuses everything, while other
@@ -840,7 +840,7 @@ class GameFeaturesTest {
     }
 
     @Test
-    void typeLimitPausesSearchOutputButKeepsInputAndExactExtraction(MinecraftServer server) throws Exception {
+    void typeLimitDoesNotRestrictIoBlockSearchInputOrExactExtraction(MinecraftServer server) throws Exception {
         BlockPos mainPos = new BlockPos(220, 110, 220);
         BlockPos ioPos = mainPos.east();
         BlockPos chestPos = ioPos.east();
@@ -898,28 +898,27 @@ class GameFeaturesTest {
                 blockedSearch.face("east").filter.setSearch("*minecraft:iron_ingot");
                 io.runtime().applySettings(blockedSearch);
             });
-            // Six stored types are above the configured maximum of four. The search-based
-            // filter must leave iron untouched even though it is present and the target is empty.
-            Thread.sleep(500L);
-            runOnServer(server, () -> {
-                StorageEngine engine = StorageService.current().engine();
-                ChestBlockEntity chest = (ChestBlockEntity) overworld(server).getBlockEntity(chestPos);
-                assertEquals(0L, chestCount(chest, Items.IRON_INGOT));
-                assertEquals(64L, engine.getAmount(record, iron).amount());
-
-                // An exact whitelist ghost with full component and durability matching maps to
-                // one canonical key. It uses the direct path and must work above the limit.
-                IoPortSettings direct = new IoPortSettings();
-                direct.outputSpeed = -1L;
-                direct.face("east").outputEnabled = true;
-                direct.face("east").filter.row1.setSlot(0, new ItemStack(Items.IRON_INGOT));
-                io.runtime().applySettings(direct);
-            });
-            await(server, "exact whitelist extracts above configured type limit", () -> {
+            // Six stored types are above the direct-inventory maximum of four. The I/O block is
+            // deliberately independent of that limit, so its search output still delivers iron.
+            await(server, "search output ignores the direct-inventory type limit", () -> {
                 StorageEngine engine = StorageService.current().engine();
                 ChestBlockEntity chest = (ChestBlockEntity) overworld(server).getBlockEntity(chestPos);
                 return chestCount(chest, Items.IRON_INGOT) == 64L
                         && engine.getAmount(record, iron).amount() == 0L;
+            });
+            runOnServer(server, () -> {
+                // The exact whitelist path remains available as well.
+                IoPortSettings direct = new IoPortSettings();
+                direct.outputSpeed = -1L;
+                direct.face("east").outputEnabled = true;
+                direct.face("east").filter.row1.setSlot(0, new ItemStack(Items.DIAMOND));
+                io.runtime().applySettings(direct);
+            });
+            await(server, "exact whitelist extracts above the direct-inventory type limit", () -> {
+                StorageEngine engine = StorageService.current().engine();
+                ChestBlockEntity chest = (ChestBlockEntity) overworld(server).getBlockEntity(chestPos);
+                return chestCount(chest, Items.DIAMOND) == 8L
+                        && engine.getAmount(record, key(new ItemStack(Items.DIAMOND), server)).amount() == 0L;
             });
         } finally {
             ModConfig.MAX_SEARCHABLE_TYPES.set(previousLimit);

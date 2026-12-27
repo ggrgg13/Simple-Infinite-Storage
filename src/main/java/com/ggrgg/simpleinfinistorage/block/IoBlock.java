@@ -22,8 +22,9 @@ import net.minecraft.world.phys.BlockHitResult;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * The only automation gateway. It is not an inventory view: automation can only push in through
- * its insert-only capability, and output is chosen and executed by our own settings and loop.
+ * Dedicated ungated automation gateway, separate from the main block's direct item inventory.
+ * It is not an inventory view: automation can only push in through its insert-only capability,
+ * and output is chosen and executed by our own settings and loop at every stored type count.
  */
 public final class IoBlock extends BaseEntityBlock {
     public static final MapCodec<IoBlock> CODEC = simpleCodec(IoBlock::new);

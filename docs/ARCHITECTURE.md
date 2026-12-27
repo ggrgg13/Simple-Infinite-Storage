@@ -10,24 +10,28 @@
 
 A **storage record** is the durable thing: an unbounded collection of item types and amounts
 living in a database in the world save. Blocks are **views onto records**, never containers.
-The main storage block gives a player a paged terminal and a crafting table; it exposes no
-automation inventory. A separate **I/O block** is the only automation gateway: other mods may
-push items into it unconditionally, and output happens only when **our** I/O block chooses
-what to send under a selector/filter and finds a target inventory willing to accept it. Other
-mods never enumerate what is stored. An **Extender block** later lets one storage structure be
-reached through more blocks, so the main block, its extenders and attached I/O blocks all act
-on the same record. Every path goes through one server-authoritative **storage engine**, which
-is the only component allowed to change items.
+The main storage block gives a player a paged terminal and a crafting table. Under ADR-039 it
+also directly exposes a standard item inventory to automation on every face while the record is
+ready and at or below `automation.maxSearchableTypes` (default 10000, `-1` disables); a valid
+**Extender** proxies that same view. At the inclusive ceiling existing types remain accessible
+but a new type is refused, and above it the direct view exposes zero slots until the count
+returns. A separate **I/O block** is never bound by that limit: other mods may push items into
+it unconditionally, and output happens only when **our** I/O block chooses what to send under a
+selector/filter and finds a target inventory willing to accept it. The I/O block itself never
+lets other mods enumerate stored contents. Every path goes through one server-authoritative
+**storage engine**, which is the only component allowed to change items.
 
 Keeping item payloads out of blocks is what makes contents harmless to chunks. Keeping every
-path behind one engine is what makes reliability and performance tractable. Putting automation
-behind a dedicated I/O block keeps the storage block simple, makes transfer speed a property
-of one well-defined place, and avoids exposing the main block's inventory to every pipe that
-scans neighbouring blocks.
+path behind one engine is what makes reliability and performance tractable. The direct facade
+provides ordinary pipe/hopper interoperability for practical record sizes, with an explicit
+type-count ceiling accepted by the maintainer. The dedicated I/O block remains the
+insert-only/selector-driven gateway for any record size, including those above the direct
+ceiling.
 
 ## Scope and delivery order
 
-**First milestone — the main block, implemented and verified on its own (accepted).**
+**First milestone — the main block, implemented and verified on its own (historical delivery
+baseline; direct automation exposure is amended by ADR-039).**
 
 - One storage block, crafted from eight chests around a crafting table.
 - Unlimited item capacity and unlimited distinct item types per record.
@@ -40,11 +44,13 @@ scans neighbouring blocks.
 - A freshly crafted block has no id until placed. Config-switchable copying: creative
   pick-block returns a bound copy; survival copying crafts a fresh unbound block with a bound
   block into two bound blocks of the same id.
-- No automation capability on the storage block. No I/O block or Extender yet.
+- No automation capability on the storage block in the first delivery. No I/O block or Extender
+  yet. ADR-039 later adds the gated direct inventory described above.
 
 **Second milestone — the I/O block (accepted behaviour and first-version scope).**
 
-- A separate block is the only automation gateway for input and output.
+- A separate block is the dedicated gateway for push-only automation input and our active
+  selector-driven output, never bound by the direct inventory's type ceiling.
 - **Input is unconditional and insert-only from automation's point of view.** Items offered to
   it go straight into the storage, with no filter and no exposure of what is stored. Only a
   64-bit overflow can prevent acceptance; the excess is refused rather than deleted.
@@ -53,14 +59,15 @@ scans neighbouring blocks.
   conditions), and basic AND/OR/NOT composites over item id/tag/exact type/amount thresholds.
   Arbitrary deep component predicates and Create-style filters are deferred to later optional
   work. The only thing checked on the other side is whether the target inventory accepts an
-  item. No external mod reads or pulls arbitrary stored contents.
+  item. The I/O block itself publishes no readable or extractable stored contents.
 - Adjustable transfer speed per block; a global config sets the maximum, default unlimited.
   Active output is still bounded per tick by target acceptance and an internal work budget.
 
 **Third milestone — the Extender block (accepted behaviour).**
 
 - Extenders connect to one main block and act as its extension: they can be interacted with
-  like the main block and I/O blocks can connect to them.
+  like the main block, I/O blocks can connect to them, and they proxy the main's gated direct
+  item inventory while the structure is valid.
 - Only **loaded** main blocks count. An Extender structure with exactly one loaded main is
   valid; zero or two or more loaded mains make Extenders and their I/O invalid. Main blocks
   themselves are never disabled. Connectivity is face adjacency.
@@ -73,40 +80,42 @@ moving the database to an external service. These are parked in [`ROADMAP.md`](R
 ## Component boundaries
 
 ```
-   player terminal / crafting          other mods: push items in     target inventories
-              │                                  │                   (any mod's container)
-              │ paged queries, intents           │ insert-only             ▲  ▲
-              ▼                                  ▼                         │  │
-   ┌─────────────────────┐          ┌───────────────────────────┐          │  │
-   │ menu + crafting     │          │         I/O block         │──────────┘  │
-   │ (server-side)       │          │ input: unconditional      │  output:    │
-   └──────────┬──────────┘          │ output: our selectors     │  try insert │
-              │                     │ rate + tick work budget   │─────────────┘
-              │                     └─────────────┬─────────────┘  (checks target acceptance)
-              └──────────────────────┬────────────┘
-                                     ▼
-                          ┌──────────────────────┐
-                          │    storage engine    │  one authority per server
-                          │ identity · amounts   │  insert · extract · craft · filter
-                          │ directory · journal  │  atomic operations
-                          └───────┬──────┬───────┘
-                   persistence    │      │   lifecycle / binding
-                     (writer)     ▼      ▼
-                          ┌────────────┐  ┌──────────────────────────────┐
-                          │  database  │  │ main block · extenders       │
-                          │ WAL + data │  │ record id / structure state  │
-                          └────────────┘  └──────────────────────────────┘
+   player terminal / crafting      other mods: direct inventory       other mods: push items in
+              │                    main / valid Extender only,              │
+              │                    gated by type ceiling                    │ insert-only
+              ▼                                 │                           ▼
+   ┌─────────────────────┐          ┌───────────┴───────────┐   ┌───────────────────────────┐
+   │ menu + crafting     │          │ direct inventory view │   │         I/O block         │
+   │ (server-side)       │          │ gated per operation   │   │ input: unconditional      │
+   └──────────┬──────────┘          └───────────┬───────────┘   │ output: our selectors     │
+              │                                 │               │ rate + tick work budget   │
+              │                                 │               └──────┬─────────────┬──────┘
+              │                                 │                      │             │ active output
+              └─────────────────────────────────┼──────────────────────┘             ▼
+                                                ▼                            target inventories
+                                     ┌──────────────────────┐                (any mod's container;
+                                     │    storage engine    │                 checks acceptance only)
+                                     │ identity · amounts   │  one authority per server
+                                     │ directory · journal  │  insert · extract · craft · ordered
+                                     └───────┬──────┬───────┘  atomic operations
+                      persistence            │      │   lifecycle / binding
+                      (writer)               ▼      ▼
+                                     ┌────────────┐  ┌──────────────────────────────┐
+                                     │  database  │  │ main block · extenders       │
+                                     │ WAL + data │  │ record id / structure state  │
+                                     └────────────┘  └──────────────────────────────┘
 ```
 
 | Component | Owns | Must never do |
 |---|---|---|
-| Main storage block | A fixed-size binding to one record; terminal/crafting entry point | Hold stacks, counts, type lists, cached pages; expose an automation item handler |
-| Extender block | Structure membership only, derived from connected main/other extenders | Hold items or a record of its own; proxy for two mains |
+| Main storage block | A fixed-size binding to one record; terminal/crafting entry point; gated direct item-handler facade over the engine | Hold stacks, counts, type lists or cached pages in its block entity; keep the direct facade usable above the type ceiling |
+| Extender block | Structure membership only, derived from connected main/other extenders; terminal and valid direct-inventory proxy | Hold items or a record of its own; proxy inventory or I/O when invalid or for two mains |
 | I/O block | Attachment to one valid structure, input acceptance, output selectors/speed, insertion checks on targets | Hold items as a second store, let outsiders enumerate storage, or operate when its attachment is invalid |
 | Storage engine | Authoritative contents, identity, amount arithmetic, in-memory directory, transactions, recovery | Let any caller mutate its state behind its back |
 | Persistence worker | Durable commits, group commit, checkpointing, loading, integrity checks | Decide game rules or mutate the live view directly |
 | Menu and crafting | Turn player intent into engine operations and render returned pages | Cache the whole inventory or treat a local copy as authoritative |
-| Input face | Accept offered stacks into the engine unconditionally, within speed allowance | Expose stored contents or hold items of its own |
+| Input face | Accept offered stacks into the engine unconditionally on enabled faces | Expose stored contents or hold items of its own |
+| Direct inventory facade | Translate standard item-handler reads/inserts/extractions on a main or valid Extender into engine operations while within the type ceiling | Own items or amounts, exceed one normal stack per call, or stay usable above the ceiling |
 | Output engine | Choose candidates by selector, ask target inventories to accept stacks, respect rate and tick budget | Let a target or pipe drive selection, or spin without bound |
 | Optional compatibility adapters (later) | Translate a specific mod's native contract to the engine | Be required for the block or I/O to work |
 
@@ -168,10 +177,11 @@ exposes readiness separately from emptiness.
 The in-memory baseline is a **compact directory for loaded records only**:
 fingerprint, amount, key handle and item-id handle per type; full keys and payloads stay on
 disk. Point access is direct and the item-id handle lets tag/list filters reach only matching
-types. Because no external mod enumerates contents, this directory no longer needs stable slot
-indices or full key bytes. Memory is still linear in the number of distinct types of loaded
-records — so the per-type constant must be small, bounded and evictable. Empty records have an
-empty directory. The database tables, in-memory layout and access paths are detailed in
+types. The directory does not persist stable slot indices or full key bytes: the direct
+inventory maps a caller's virtual slot index to the record's current directory order when
+queried, and the I/O block keeps its own volatile fair cursors. Memory is still linear in the
+number of distinct types of loaded records — so the per-type constant must be small, bounded
+and evictable. Empty records have an empty directory. The database tables, in-memory layout and access paths are detailed in
 [`STORAGE-ENGINE.md`](STORAGE-ENGINE.md); [`PERFORMANCE.md`](PERFORMANCE.md) treats the
 cold-load cost as a spike question, not as solved.
 
@@ -387,16 +397,36 @@ matching computes the result and handles remainders and shift-crafts. Grid conte
 session-only; `C` or closing returns them to storage, with player-inventory/drop fallback.
 There is no ghost preview, pattern autocrafting or background crafting batch in this version.
 
-## Automation: the I/O block (accepted behaviour, second review)
+## Automation: direct inventory and the dedicated I/O block
 
-### Main block and Extenders expose nothing to automation
+### Main blocks and valid Extenders expose a gated direct inventory
 
-The storage block and Extenders do not provide an item-handler inventory and do not accept
-hopper/pipe transfers directly. A hopper beneath a main block sees no inventory. The player
-terminal and crafting are not automation and keep working on the main block. All automation
-passes through a dedicated I/O block.
+ADR-039 supersedes the original "no direct inventory" rule. Every face of a ready main storage
+block provides NeoForge's standard `IItemHandler` capability; a valid Extender resolves and
+proxies the unique loaded main in its component per operation. An unbound main, invalid
+Extender or unavailable record exposes zero slots. The capability facade itself stays live and
+self-gating, so a pipe that cached it cannot keep using it after the structure becomes invalid
+or the record crosses the ceiling.
 
-### Input: unconditional, insert-only, never exposes stored contents
+The view has one virtual slot per stored type in directory order plus a trailing empty
+insertion slot. A stored slot shows a decoded representative ItemStack of the full identity,
+with its visible count capped at the item's maximum stack size. Insertion into any valid slot
+is routed by the offered full identity to the engine; it does not have to match the displayed
+slot. Extraction removes at most one normal maximum stack of that slot's identity. These are
+transfer views only: the engine keeps authoritative signed 64-bit amounts and fixed-size
+block-entity data is unchanged. A cold canonical key triggers asynchronous prefetch and the
+affected read or extraction returns empty/no movement until warm; no handler call blocks on
+disk.
+
+The direct view is available while the record is ready and its distinct type count is at or
+below `automation.maxSearchableTypes` (historical key name; default 10000, `-1` disables).
+At the inclusive ceiling existing types remain readable, top-up-insertable and extractable,
+but inserting a new identity is refused with the whole stack returned as remainder. If
+terminal/crafting, I/O input, commands or any other path increase the record above the
+ceiling, every direct-view operation is refused with zero slots until the count drops back to
+the ceiling. The dedicated I/O block is independent of this limit at every count.
+
+### I/O input: unconditional, insert-only, never exposes stored contents
 
 Other automation may **push** items into the I/O block. From its side the block is an
 insert-only endpoint: offer a stack, get back only the remainder that could not be stored.
@@ -438,11 +468,10 @@ detail to verify in the I/O boundary spike; no slot ever exposes a stored type o
 
 ### Output: only our I/O block chooses what to send
 
-The I/O block offers **no extraction or content-listing capability** to other mods. There is no
-virtual-slot mirror of the storage. This is the maintainer's deliberate reversal of the first
-draft's readable capability view (ADR-022), to eliminate the case where another mod's loop
-enumerates a huge storage every tick: that loop simply cannot happen because the storage's
-contents are never presented as an inventory.
+The I/O block itself offers **no extraction or content-listing capability** to other mods.
+There is no virtual-slot mirror on this block. Readable direct inventory is a separate facade
+on main blocks and valid Extenders under ADR-039; it gates itself on record type count, while
+the I/O block's input and selector-driven output remain available at any count.
 
 Output is an active operation of our I/O block:
 
@@ -469,10 +498,9 @@ Output is an active operation of our I/O block:
    currently uses a fair directory cursor: at most 256 candidate examinations per output face
    per tick, decoding and matching only that bounded slice. Inexact ghosts, text searches,
    tags, wildcards and composites are therefore search-based; they do not yet use the
-   indexed shortcuts described in older planning notes. ADR-035 additionally pauses that search
-   path when a record exceeds the configured type limit, while direct exact extraction stays
-   available. Any future arbitrary predicate must likewise run incrementally, never as one
-   blocking scan.
+   indexed shortcuts described in older planning notes. The search path is never paused by
+   the direct-inventory type ceiling; its only bounds are the per-face scan/offer budgets.
+   Any future arbitrary predicate must likewise run incrementally, never as one blocking scan.
 3. **Target acceptance is the only external question.** For a candidate, our I/O block asks the
    configured target inventory (a face or set of faces pointing at another block's item
    handler) whether it can take the stack, using normal simulated insertion where the target
@@ -496,22 +524,24 @@ from another type, which changes only *when* something is output, never *whether
 lost or duplicated. A target that refuses everything is retried with backoff, not in a hot
 spin. Rate allowances and cursors are volatile, not correctness state.
 
-> **ADR-035 large-record safeguard (current build):** search-based output faces pause when one
-> record contains more distinct types than `automation.maxSearchableTypes` (default 10000;
-> `-1` disables; the exact limit is still allowed). Input, terminal/crafting and JEI requests are
-> unaffected. Exact full-identity whitelist ghosts and migrated legacy exact stored types use
-> the direct canonical/exact-key path and continue above the limit. A rule with any inexact or
-> search-based positive term is paused as a whole rather than silently extracting a subset.
+> **ADR-039 type ceiling (current build):** the I/O block is never bound by
+> `automation.maxSearchableTypes`. Passive input, bounded fair search output and the exact
+> canonical-key fast path all run at any stored type count. The limit gates only the direct
+> item inventory on main blocks and valid Extenders: at the inclusive ceiling existing types
+> remain usable but a new identity is refused; above it that direct facade exposes zero slots.
+> The exact fast path remains an efficiency choice (no unrelated directory scan), not an
+> admission exception.
 
-### Why this removes the external-scan problem
+### What the two automation surfaces cost
 
-The previous design had to admit that a third-party pipe scanning every slot would cost O(N)
-in that mod. Here no third-party mod is given the N slots to scan: the only automation I/O is
-insertion into our block (bounded by what the caller pushes) and our own output loop (bounded
-by the selector, target acceptance, rate and tick budget). The cost of listing or filtering
-stored types is now ours to control and measure. The trade is that other mods cannot use an
-infinite storage as a generic "pull any item I want this tick" source; output is configured
-through our I/O block, exactly as the maintainer specified.
+The I/O block's own surface has no third-party scan loop: insertion is bounded by what the
+caller pushes, and output is bounded by our selector, target acceptance and tick budgets.
+The direct inventory deliberately trades that isolation for ordinary pipe/hopper
+interoperability: while a record is at or below the ceiling, a third-party mod can enumerate
+its virtual slots at its own polling cost. That cost is bounded by the default 10000-type
+ceiling and disappears when the record grows beyond it; the I/O block still works above the
+ceiling and remains the path for selector-driven output. Neither surface lets a third party
+own or write stored contents directly; both end at the same engine.
 
 ### Settings and persistence
 
@@ -577,8 +607,10 @@ generators, recipes or distinctive screen layouts. See the originality section i
   because whole-map decode/encode makes load, save and memory grow with all stored data.
 - **A custom log/flat file:** only if SQLite fails its spike; reimplementing recovery and
   indexing is not a first choice.
-- **Exposing the main block's inventory directly:** replaced after review by the dedicated I/O
-  block, so automation only ever encounters the port and its rate limit.
+- **Exposing the main block's inventory directly:** originally rejected in favour of the
+  dedicated I/O block. Reversed deliberately by ADR-039 for main blocks and valid Extenders
+  only while at or below the distinct-type ceiling; the I/O block remains ungated and
+  selector-driven above that ceiling.
 - **Two blocks for import and export:** rejected; the maintainer requires one I/O block that
   handles both directions and all automation needs.
 - **Readable virtual-slot item handler on the I/O block:** the first draft's design; reversed

@@ -25,9 +25,11 @@ public final class ModConfig {
                 .comment("Config ceiling for output items per tick. -1 means unlimited; output is still tick-budgeted.")
                 .defineInRange("maxOutputSpeed", -1L, -1L, Long.MAX_VALUE);
         MAX_SEARCHABLE_TYPES = builder
-                .comment("Maximum distinct stored types in one record for search-based I/O output. Above it only "
-                        + "direct exact whitelist extraction continues; input, terminals, crafting and JEI remain "
-                        + "available. -1 disables the limit. Total item amounts do not count toward this limit.")
+                .comment("Maximum distinct stored types in one record for the direct item inventory exposed by the "
+                        + "main storage block and valid Extender blocks. At the limit existing types remain readable "
+                        + "and insertable but a new type is refused; above it the direct inventory is unavailable. "
+                        + "The dedicated I/O block is never bound by this limit. -1 disables the limit. Total item "
+                        + "amounts do not count toward it. The key keeps its historical name for config compatibility.")
                 .defineInRange("maxSearchableTypes", 10_000, -1, Integer.MAX_VALUE);
         builder.pop();
         SPEC = builder.build();

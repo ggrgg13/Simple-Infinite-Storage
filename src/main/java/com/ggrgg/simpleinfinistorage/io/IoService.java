@@ -46,8 +46,8 @@ import org.slf4j.LoggerFactory;
 /**
  * Owns loaded I/O blocks. Each of the six faces is an independent endpoint: enabled faces accept
  * external inserts passively with no item-rate allowance, and enabled output faces each run our
- * own fair, bounded push loop using their own classification. No path exposes stored types or
- * extraction to other mods.
+ * own fair, bounded push loop using their own classification. The port itself remains insert-only
+ * and independent of the distinct-type limit that gates the main block's direct inventory.
  */
 public final class IoService implements StorageService.ServerTicker {
     private static final Logger LOGGER = LoggerFactory.getLogger("SimpleInfiniteStorage/IO");
@@ -453,21 +453,6 @@ public final class IoService implements StorageService.ServerTicker {
             Optional<List<ItemStack>> exactWhitelist = legacyExact
                     ? Optional.empty() : classification.directWhitelistStacks();
             boolean direct = legacyExact || exactWhitelist.isPresent();
-            long searchLimit = ModConfig.MAX_SEARCHABLE_TYPES.get();
-            if (!direct && searchLimit >= 0L && typeCount > searchLimit) {
-                if (!state.searchBlockedLogged) {
-                    state.searchBlockedLogged = true;
-                    LOGGER.info("I/O port {} at {} face {} paused search-based output: record {} has {} stored types "
-                                    + "above automation.maxSearchableTypes={}; input and direct exact extraction remain available",
-                            portId, entity.getBlockPos(), direction.getName(), recordId, typeCount, searchLimit);
-                }
-                return;
-            }
-            if (state.searchBlockedLogged) {
-                state.searchBlockedLogged = false;
-                LOGGER.info("I/O port {} at {} face {} resumed search-based output for record {} at {} stored types",
-                        portId, entity.getBlockPos(), direction.getName(), recordId, typeCount);
-            }
             List<DirectCandidate> directPlan = direct
                     ? resolveDirectCandidates(engine, recordId, classification, exactWhitelist) : List.of();
             BlockPos targetPos = entity.getBlockPos().relative(direction);
@@ -667,7 +652,6 @@ public final class IoService implements StorageService.ServerTicker {
         int directIndex;
         int backoffTicks;
         int failures;
-        boolean searchBlockedLogged;
         long allowanceTick = Long.MIN_VALUE;
         long outputRemaining;
     }

@@ -7,6 +7,7 @@ import com.ggrgg.simpleinfinistorage.storage.RecordId;
 import com.mojang.serialization.MapCodec;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -56,6 +57,7 @@ public final class MainStorageBlock extends BaseEntityBlock {
         if (level.isClientSide()) {
             return;
         }
+        invalidateStructure(level);
         StorageService service = StorageService.current();
         RecordId id = BoundStacks.recordOf(stack);
         if (service == null) {
@@ -142,18 +144,29 @@ public final class MainStorageBlock extends BaseEntityBlock {
 
     @Override
     protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
-        if (!level.isClientSide() && !state.is(newState.getBlock())
-                && level.getBlockEntity(pos) instanceof MainStorageBlockEntity entity) {
-            RecordId id = entity.recordId();
-            if (id != null && !entity.isDropHandled()) {
-                StorageService service = StorageService.current();
-                if (service != null) {
-                    service.unbindBlock(StorageService.refOf(level, pos));
+        if (!level.isClientSide() && !state.is(newState.getBlock())) {
+            invalidateStructure(level);
+            if (level.getBlockEntity(pos) instanceof MainStorageBlockEntity entity) {
+                RecordId id = entity.recordId();
+                if (id != null && !entity.isDropHandled()) {
+                    StorageService service = StorageService.current();
+                    if (service != null) {
+                        service.unbindBlock(StorageService.refOf(level, pos));
+                        popResource(level, pos, BoundStacks.storage(id));
+                    }
                 }
-                popResource(level, pos, BoundStacks.storage(id));
             }
         }
         super.onRemove(state, level, pos, newState, movedByPiston);
+    }
+
+    private static void invalidateStructure(Level level) {
+        if (level instanceof ServerLevel serverLevel) {
+            StorageService service = StorageService.current();
+            if (service != null) {
+                service.structures().invalidate(serverLevel.dimension());
+            }
+        }
     }
 
     @Override
