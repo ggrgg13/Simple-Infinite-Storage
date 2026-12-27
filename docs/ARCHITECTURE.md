@@ -343,6 +343,17 @@ Amounts travel as 64-bit values and are drawn as compact labels on item icons. R
 click routing is committed only after the client acknowledges the displayed page, so a click
 already in flight is handled against the page the player actually saw.
 
+ADR-043 makes the open window follow external writers such as the I/O block. Each loaded
+engine slot carries volatile content and topology revisions; the terminal ticks after I/O in
+the same server tick. If membership is unchanged and the window is sorted by name or item id,
+changed 64-bit amounts are pushed as a tiny keyed patch for the displayed rows only (at most
+once per server tick; the client applies it on its next frame). New/removed types,
+amount-sorted windows and non-ready states use a bounded full query. External full queries
+never cancel an in-flight scan and start at most once per two ticks per session; query
+completion records the revisions of the snapshot it actually sent, so changes during key
+reads remain visible on the following tick. No per-frame network stream, full-store resend,
+blocking disk read or client-side authoritative count exists.
+
 Player inventory slots use vanilla container behaviour. Clicks on storage rows are intercepted
 server-side and use AE2-aligned storage actions (take a stack, take half, deposit all, deposit
 one, shift-move one stack, shift-pick one) executed by the storage engine; held-stack deposits
@@ -550,14 +561,21 @@ Output is an active operation of our I/O block:
    the target actually accepted. The target mod is never asked what we store — only to accept
    a concrete stack we offer. Player inventory is not an output target unless explicitly
    configured as one.
-4. **Amount, rate and tick safety.** For each accepted stack the engine decrements storage
-   atomically with delivering it to the target. Output speed is the configured output
+4. **Amount, rate and tick safety.** For each acceptable candidate the engine extracts the
+   simulated accepted count, the target receives that exact bounded stack, and any remainder
+   is refunded to the same exact key. ADR-044 queues a refund in a service-level FIFO if the
+   engine temporarily refuses it; new output pauses while a refund is pending, so remainder
+   cannot be logged away. A target that throws after a partial insert or returns a malformed
+   remainder is reconciled against a bounded before/after count of the offered identity; only
+   truly undelivered units are refunded/queued. Output speed is the configured output
    allowance in items per tick. Separately, the output loop has a bounded per-tick work budget
    so that a target which appears to accept unlimited stacks (or a huge filtered set) cannot
    freeze a tick: work done this tick stops at the budget and resumes next tick from a fair
    cursor. "Unlimited" speed means no user-configured item-rate throttle; it cannot mean an
    unbounded loop per tick. The exact budget is set from measurements (SPD-01/ENG-06/AUT-06).
-   Partial stack acceptance returns a remainder; nothing is voided.
+   Partial stack acceptance returns a remainder; contract-compliant and tested misbehaving
+   targets conserve storage plus target counts. A handler that both mutates and hides its
+   slots is treated as accepting the offer and logged, to avoid duplication.
 
 Output order is fair rather than "always start from the first type": a busy or temporarily
 blocked type cannot starve every later type forever, and an interruption or reload may resume

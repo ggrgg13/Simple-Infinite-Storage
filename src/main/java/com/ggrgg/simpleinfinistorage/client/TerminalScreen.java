@@ -288,6 +288,18 @@ public final class TerminalScreen extends AbstractContainerScreen<TerminalMenu> 
         }
     }
 
+    /**
+     * Applies a server-pushed amount-only patch to the already displayed window. Position and
+     * key routing do not change, so there is no acknowledgement and no menu rebuild.
+     */
+    public void acceptAmounts(TerminalPayloads.Amounts payload) {
+        if (layout == null || payload.sessionId() != sessionId || rows.isEmpty()
+                || payload.updates().isEmpty()) {
+            return;
+        }
+        TerminalPayloads.applyAmountUpdates(rows, payload.updates());
+    }
+
     public void acceptNotice(TerminalPayloads.Notice payload) {
         if (payload.sessionId() != sessionId) {
             return;

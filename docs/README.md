@@ -13,7 +13,7 @@ limits, measurements, plans and the history of decisions.
 **Implemented, under verification and hardening (2026-12).** The NeoForge 1.21.1 project,
 storage engine, compact terminal with a real vanilla crafting grid, commands/copying, I/O port
 with built-in selectors, and Extender structure logic exist under `src/`. Unit and
-embedded-server integration tests pass (81 tests); the release jar bundles SQLite, started a
+embedded-server integration tests pass (87 tests); the release jar bundles SQLite, started a
 real installed NeoForge server on Windows, the earlier terminal pass was exercised in the
 graphical Prism client, and the new compact real-crafting UI was observed rendering there
 (ADR-026/027). Shaped recipes are tag-driven (ADR-025). Twenty-one of 42
@@ -41,6 +41,12 @@ without an observed 64-per-slot cap. The maintainer has since confirmed Jade rea
 blocks and Extenders.
 ADR-042 adds an empty marker block entity to Extenders so Create's Packager discovery filter
 accepts them; it stores no record, items, or saved state and adds no per-block storage load.
+ADR-043 makes open terminals follow external I/O changes by revision-driven push: compact
+amount-only keyed patches at most once per server tick for stable windows, and one bounded
+coalesced full query for membership or amount-sort changes. ADR-044 closes I/O conservation
+edge cases: refused refunds wait in a service-level retry queue that pauses new output, and
+partial foreign inserts that throw or return malformed remainders are reconciled from target
+counts before refunding.
 Optional terminal crafting recipe transfer now supports the mainstream NeoForge 1.21.1 recipe
 viewers JEI, EMI and REI through their official compile-only APIs; none is bundled or required
 (ADR-036). The release version is `1.21.1-0.1.0`.

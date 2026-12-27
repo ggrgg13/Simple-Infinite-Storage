@@ -62,6 +62,14 @@ public final class StorageEngine implements AutoCloseable {
         int pins;
         int pendingWrites;
         long lastAccessNanos = System.nanoTime();
+        /**
+         * Monotonic in-memory change counters for server-driven views. They are deliberately
+         * volatile-only: a reload starts a fresh observable baseline, and no database schema or
+         * durable payload changes. {@code revision} covers any amount/membership change;
+         * {@code topologyRevision} covers only key additions and removals.
+         */
+        long revision;
+        long topologyRevision;
 
         Slot(RecordId id) {
             this.id = id;
@@ -309,6 +317,10 @@ public final class StorageEngine implements AutoCloseable {
         Slot tombstone = new Slot(id);
         tombstone.state = State.MISSING;
         Slot previous = slots.put(id, tombstone);
+        if (previous != null) {
+            tombstone.revision = previous.revision;
+            tombstone.topologyRevision = previous.topologyRevision;
+        }
         PersistBatch batch = new PersistBatch(List.of(new WriteOp.DeleteRecord(id)), Set.of(id),
                 config.strict(), false, new CompletableFuture<>());
         if (!worker.submit(batch)) {
@@ -322,6 +334,7 @@ public final class StorageEngine implements AutoCloseable {
         if (config.strict() && !awaitStrict(tombstone, batch.completion())) {
             return false;
         }
+        markChanged(tombstone, true);
         return true;
     }
 
@@ -373,6 +386,7 @@ public final class StorageEngine implements AutoCloseable {
             }
             nextKeyId++;
             keyCache.put(keyId, key.bytesUnsafe());
+            markChanged(slot, true);
             return new AmountResult(OperationStatus.OK, requested, 0L, requested);
         }
         Directory.Entry entry = find.entry();
@@ -393,6 +407,7 @@ public final class StorageEngine implements AutoCloseable {
         if (submitted == SubmissionResult.FAILED) {
             return AmountResult.refused(OperationStatus.UNAVAILABLE, requested);
         }
+        markChanged(slot, false);
         return new AmountResult(OperationStatus.OK, accepted, requested - accepted, updated);
     }
 
@@ -477,6 +492,7 @@ public final class StorageEngine implements AutoCloseable {
         if (submitted == SubmissionResult.FAILED) {
             return AmountResult.refused(OperationStatus.UNAVAILABLE, requested);
         }
+        markChanged(slot, updated == 0L);
         return new AmountResult(OperationStatus.OK, taken, requested - taken, updated);
     }
 
@@ -564,6 +580,28 @@ public final class StorageEngine implements AutoCloseable {
     public synchronized int typeCount(RecordId id) {
         Slot slot = slots.get(id);
         return slot == null || slot.state != State.READY ? 0 : slot.directory.size();
+    }
+
+    /** O(1) volatile content revision for change-driven views; zero for missing/unloaded slots. */
+    public synchronized long contentRevision(RecordId id) {
+        Slot slot = slots.get(id);
+        return slot == null ? 0L : slot.revision;
+    }
+
+    /**
+     * O(1) volatile membership revision. Equal values mean the set of stored key ids has not
+     * changed, so amount-only updates cannot reorder name/id-sorted views or change their totals.
+     */
+    public synchronized long topologyRevision(RecordId id) {
+        Slot slot = slots.get(id);
+        return slot == null ? 0L : slot.topologyRevision;
+    }
+
+    private static void markChanged(Slot slot, boolean topologyChanged) {
+        slot.revision++;
+        if (topologyChanged) {
+            slot.topologyRevision++;
+        }
     }
 
     /**
@@ -729,11 +767,16 @@ public final class StorageEngine implements AutoCloseable {
             return CompoundResult.refused(OperationStatus.UNAVAILABLE);
         }
         nextKeyId = candidateKeyId;
+        boolean topologyChanged = false;
         for (PlannedChange change : plan) {
             if (change.isNew() && change.newAmount() > 0L) {
                 keyCache.put(change.keyId(), change.key().bytesUnsafe());
             }
+            if (change.isNew() ? change.newAmount() > 0L : change.newAmount() == 0L) {
+                topologyChanged = true;
+            }
         }
+        markChanged(slot, topologyChanged);
         return new CompoundResult(OperationStatus.OK, true, "applied");
     }
 

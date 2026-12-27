@@ -1,6 +1,7 @@
 package com.ggrgg.simpleinfinistorage.io;
 
 import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -59,12 +60,19 @@ public final class IoService implements StorageService.ServerTicker {
     private final MinecraftServer server;
     private final Map<IoBlockEntity, IoRuntime> runtimes = new IdentityHashMap<>();
     private final Map<UUID, IoUiSession> settingsSessions = new HashMap<>();
+    private final ArrayDeque<PendingRefund> pendingRefunds = new ArrayDeque<>();
     private long currentTick;
 
     private record IoUiSession(long sessionId, String dimension, BlockPos pos) {
     }
 
     private record DirectCandidate(CanonicalKey key, ItemStack unit) {
+    }
+
+    private record PendingRefund(RecordId recordId, CanonicalKey key, long amount) {
+    }
+
+    record InsertionOutcome(int accepted, int remainder) {
     }
 
     public IoService(StorageService service) {
@@ -83,6 +91,46 @@ public final class IoService implements StorageService.ServerTicker {
     public void clear() {
         runtimes.clear();
         settingsSessions.clear();
+        pendingRefunds.clear();
+    }
+
+    /**
+     * Retries undelivered output remainders in FIFO order. A remainder is queued only when the
+     * engine temporarily refuses the refund (for example backpressure right after extraction);
+     * while any refund is pending, output pauses so the queue cannot grow without bound. Input,
+     * terminal and other records are unaffected. Volatile by design: clean shutdown drains the
+     * engine queue, and hard process interruption is outside the conservation guarantee.
+     */
+    private boolean drainPendingRefunds() {
+        if (pendingRefunds.isEmpty()) {
+            return true;
+        }
+        StorageEngine engine = service.engine();
+        if (engine == null) {
+            return false;
+        }
+        while (!pendingRefunds.isEmpty()) {
+            PendingRefund pending = pendingRefunds.peekFirst();
+            AmountResult result = engine.insert(pending.recordId(), pending.key(), pending.amount());
+            if (!result.ok() || result.accepted() <= 0L) {
+                return false;
+            }
+            long remaining = pending.amount() - Math.min(pending.amount(), result.accepted());
+            if (remaining <= 0L) {
+                pendingRefunds.removeFirst();
+            } else {
+                pendingRefunds.removeFirst();
+                pendingRefunds.addFirst(new PendingRefund(pending.recordId(), pending.key(), remaining));
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void queuePendingRefund(RecordId recordId, CanonicalKey key, long amount) {
+        pendingRefunds.addLast(new PendingRefund(recordId, key, amount));
+        LOGGER.error("record {} queued {} undelivered units of {} for retry after the engine refused a refund",
+                recordId, amount, key.itemId());
     }
 
     public IoPortSettings settingsForUi(IoBlockEntity entity) {
@@ -177,6 +225,9 @@ public final class IoService implements StorageService.ServerTicker {
                 return player == null || player.hasDisconnected();
             });
         }
+        // Pending refunds live on the service, not a block runtime, so breaking the port does
+        // not discard already-extracted items waiting for engine queue capacity.
+        boolean refundsClear = drainPendingRefunds();
         if (runtimes.isEmpty()) {
             return;
         }
@@ -188,7 +239,7 @@ public final class IoService implements StorageService.ServerTicker {
                 continue;
             }
             try {
-                runtime.tick();
+                runtime.tick(refundsClear);
             } catch (RuntimeException e) {
                 LOGGER.error("I/O port {} tick failed: {}", runtime.portId, e.toString());
                 runtime.backoffTicks = 20;
@@ -257,9 +308,18 @@ public final class IoService implements StorageService.ServerTicker {
             }
         }
 
+        /** Test/manual entry point: drains the shared refund queue before advancing. */
         void tick() {
+            tick(drainPendingRefunds());
+        }
+
+        private void tick(boolean refundsClear) {
             if (!settingsLoaded) {
                 scheduleLoad();
+                return;
+            }
+            if (!refundsClear || !pendingRefunds.isEmpty()) {
+                // Extracted remainder is waiting to return to the engine; do not create more.
                 return;
             }
             if (backoffTicks > 0) {
@@ -537,19 +597,33 @@ public final class IoService implements StorageService.ServerTicker {
                     refused = true;
                     continue;
                 }
+                // Record the target's before-state before any storage mutation so an exception
+                // thrown after a partial foreign insert can be reconciled without guessing.
+                long targetBaseline;
+                try {
+                    targetBaseline = countTargetIdentity(target, unit);
+                } catch (RuntimeException e) {
+                    LOGGER.warn("output target inventory could not be inspected; no items were extracted: {}",
+                            e.toString());
+                    refused = true;
+                    break;
+                }
                 AmountResult extracted = engine.extract(recordId, candidateKey, simulated, false);
                 if (!extracted.ok() || extracted.amount() <= 0L) {
                     break;
                 }
                 int toInsert = (int) Math.min(offerCount, extracted.amount());
-                ItemStack remainder = insertReally(target, unit.copyWithCount(toInsert));
-                int remainderCount = remainder.isEmpty() ? 0 : remainder.getCount();
-                long delivered = toInsert - remainderCount;
+                InsertionOutcome outcome = insertReally(target, unit, toInsert, targetBaseline);
+                int remainderCount = outcome.remainder();
+                long delivered = outcome.accepted();
+                boolean refundPending = false;
                 if (remainderCount > 0) {
                     AmountResult refund = engine.insert(recordId, candidateKey, remainderCount);
-                    if (!refund.ok() || refund.accepted() != remainderCount) {
-                        LOGGER.error("record {} could not refund {} undelivered units after target partial insert",
-                                recordId, remainderCount);
+                    long refunded = refund.ok() ? Math.max(0L, Math.min(remainderCount, refund.accepted())) : 0L;
+                    long stillHeld = remainderCount - refunded;
+                    if (stillHeld > 0L) {
+                        queuePendingRefund(recordId, candidateKey, stillHeld);
+                        refundPending = true;
                     }
                 }
                 if (delivered > 0) {
@@ -560,6 +634,10 @@ public final class IoService implements StorageService.ServerTicker {
                     state.failures = 0;
                 } else {
                     refused = true;
+                }
+                if (refundPending) {
+                    // Do not extract more while a remainder from this pass is still owed back.
+                    break;
                 }
             }
             if (deliveredThisTick == 0L) {
@@ -620,16 +698,63 @@ public final class IoService implements StorageService.ServerTicker {
             return result;
         }
 
-        private int simulatedInsertion(IItemHandler target, ItemStack offer) {
-            ItemStack remaining = offer.copy();
-            int slots = Math.min(target.getSlots(), MAX_TARGET_SLOTS);
-            for (int i = 0; i < slots && !remaining.isEmpty(); i++) {
-                remaining = target.insertItem(i, remaining, true);
+        static int simulatedInsertion(IItemHandler target, ItemStack offer) {
+            try {
+                ItemStack remaining = offer.copy();
+                int slots = Math.min(target.getSlots(), MAX_TARGET_SLOTS);
+                for (int i = 0; i < slots && !remaining.isEmpty(); i++) {
+                    remaining = target.insertItem(i, remaining, true);
+                    if (remaining == null) {
+                        remaining = ItemStack.EMPTY;
+                    }
+                }
+                int remainder = remaining.isEmpty() ? 0 : remaining.getCount();
+                return offer.getCount() - Math.max(0, Math.min(offer.getCount(), remainder));
+            } catch (RuntimeException e) {
+                LOGGER.warn("output target threw during insertion simulation; no items were extracted: {}",
+                        e.toString());
+                return 0;
             }
-            return offer.getCount() - (remaining == null || remaining.isEmpty() ? 0 : remaining.getCount());
         }
 
-        private ItemStack insertReally(IItemHandler target, ItemStack offer) {
+        static long countTargetIdentity(IItemHandler target, ItemStack unit) {
+            long total = 0L;
+            int slots = Math.min(target.getSlots(), MAX_TARGET_SLOTS);
+            for (int i = 0; i < slots; i++) {
+                ItemStack stack = target.getStackInSlot(i);
+                if (stack != null && !stack.isEmpty() && ItemStack.isSameItemSameComponents(stack, unit)) {
+                    total += stack.getCount();
+                }
+            }
+            return total;
+        }
+
+        static int reconcileAccepted(IItemHandler target, ItemStack unit, int offered, long baseline) {
+            try {
+                long after = countTargetIdentity(target, unit);
+                long delta = Math.max(0L, after - baseline);
+                return (int) Math.min(offered, delta);
+            } catch (RuntimeException e) {
+                // A handler that both mutates and throws before exposing its slots is outside the
+                // IItemHandler contract; no local state can prove how many items it kept. Treat
+                // the whole offer as delivered (never duplicate it back into storage) and make
+                // the anomaly observable.
+                LOGGER.error("output target threw and could not be reconciled; treating all {} offered units as delivered: {}",
+                        offered, e.toString());
+                return offered;
+            }
+        }
+
+        static boolean validRemainder(ItemStack remainder, ItemStack unit, int offered) {
+            if (remainder.isEmpty()) {
+                return true;
+            }
+            int count = remainder.getCount();
+            return count > 0 && count <= offered && ItemStack.isSameItemSameComponents(remainder, unit);
+        }
+
+        static InsertionOutcome insertReally(IItemHandler target, ItemStack unit, int offered, long baseline) {
+            ItemStack offer = unit.copyWithCount(offered);
             ItemStack remaining = offer.copy();
             try {
                 int slots = Math.min(target.getSlots(), MAX_TARGET_SLOTS);
@@ -638,12 +763,19 @@ public final class IoService implements StorageService.ServerTicker {
                     if (remaining == null) {
                         remaining = ItemStack.EMPTY;
                     }
+                    if (!validRemainder(remaining, unit, offered)) {
+                        int accepted = reconcileAccepted(target, unit, offered, baseline);
+                        return new InsertionOutcome(accepted, offered - accepted);
+                    }
                 }
+                int remainder = remaining.isEmpty() ? 0 : remaining.getCount();
+                return new InsertionOutcome(offered - remainder, remainder);
             } catch (RuntimeException e) {
-                LOGGER.warn("output target threw during insertion; remainder will be returned to storage: {}",
+                LOGGER.warn("output target threw during insertion; reconciling accepted units from target state: {}",
                         e.toString());
+                int accepted = reconcileAccepted(target, unit, offered, baseline);
+                return new InsertionOutcome(accepted, offered - accepted);
             }
-            return remaining;
         }
     }
 

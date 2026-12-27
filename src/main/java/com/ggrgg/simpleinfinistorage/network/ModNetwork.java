@@ -14,6 +14,8 @@ public final class ModNetwork {
         PayloadRegistrar registrar = event.registrar("1");
         registrar.playToClient(TerminalPayloads.Page.TYPE, TerminalPayloads.Page.CODEC,
                 (payload, context) -> context.enqueueWork(() -> ClientPayloadHandlers.onPage(payload)));
+        registrar.playToClient(TerminalPayloads.Amounts.TYPE, TerminalPayloads.Amounts.CODEC,
+                (payload, context) -> context.enqueueWork(() -> ClientPayloadHandlers.onAmounts(payload)));
         registrar.playToClient(TerminalPayloads.Notice.TYPE, TerminalPayloads.Notice.CODEC,
                 (payload, context) -> context.enqueueWork(() -> ClientPayloadHandlers.onNotice(payload)));
         registrar.playToClient(IoPayloads.Notice.TYPE, IoPayloads.Notice.CODEC,

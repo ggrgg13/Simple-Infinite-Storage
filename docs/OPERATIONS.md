@@ -99,6 +99,10 @@ red notice and are not sent. Earlier single-face documentation below is historic
 - Output is active and selector-driven. The configured target face must point at an adjacent
   block exposing a standard item handler; only concrete stack insertion is attempted on it.
   Storage is decremented for accepted delivery and any unaccepted remainder is returned.
+  If the engine temporarily refuses that refund, it is queued in memory and retried each tick;
+  output pauses while any refund is pending, without blocking input or the terminal. A target
+  that throws after partial acceptance is reconciled from its readable slot counts before the
+  remainder is refunded (ADR-044).
 - **Direct exact output path (ADR-035, retained by ADR-039).** A migrated exact stored-type
   output and a whitelist
   ghost row with both component and durability matching enabled are direct exact extractions:
@@ -203,6 +207,13 @@ state and unavailable/deleted states are shown honestly. Pages hold at most 45 r
 read canonical keys in 128-key asynchronous chunks. Ghost crafting uses the live recipe manager;
 recipes needing a real catalyst in the grid are reported unsupported. Container remainders
 return to storage; results are delivered to the player inventory.
+
+An open terminal follows external writers such as the I/O block automatically (ADR-043). For
+amount-only changes in name/item-id-sorted views, the server pushes changed counts for the
+visible rows at most once per server tick and the client redraws on its next frame. New/removed
+types, amount-sorted views and unavailable/deleted records use bounded full queries, never
+cancelling an in-flight scan and starting at most once per two ticks per session. The patch
+contains no item stacks and does not change click routing; counts remain server-authoritative.
 
 Terminal controls (vanilla container screen, ADR-026):
 

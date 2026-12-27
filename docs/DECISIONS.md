@@ -1750,3 +1750,90 @@ otherwise unchanged. The installed Create 6.0.10 filter path was verified by byt
 inspection (`supportsBlockEntity` and `CapManipulationBehaviourBase.findNewCapability`). Live
 Create Stock Ticker confirmation for the Extender after deploying this build requires a client
 restart and has not yet been observed by the agent.
+
+## ADR-043 · Revision-driven terminal sync with amount patches and coalesced rebuilds
+
+**Status:** Accepted and implemented (maintainer request: while I/O runs, the storage GUI
+updates too slowly; update with I/O or each frame without causing lag, 2026-12).
+
+**Problem.** The terminal sent a page only for an explicit search/sort/scroll/craft action or
+when its state was not READY (ten-tick poll). I/O and other external engine writers changed
+amounts without notifying the open session, so displayed counts could remain stale until the
+player interacted again. Simply re-running the full snapshot/search/key-read query every frame
+or every mutation would restart bounded scans on large records and add unnecessary packets and
+GC pressure.
+
+**Decision.** Track two O(1) volatile counters on each loaded engine slot: `revision` (every
+successful content/membership change) and `topologyRevision` (only key additions/removals).
+Simulations, refused writes and no-op compounds do not advance them; a deleted slot keeps its
+counters so deletion remains observable. The terminal ticks after I/O in the same server tick
+and maintains at most one query in flight per session.
+
+- **Same window, amount-only changes:** when topology is unchanged and rows are sorted by
+  display name or item id, search membership and order cannot change. The server sends a small
+  `terminal_amounts` packet once per server tick with only the changed 64-bit amounts for the
+  already displayed key ids. The client updates those rows in place. No stacks, page request,
+  slot routing, acknowledgement or menu rebuild is involved; click routing remains valid.
+- **Membership, amount-sorted views or a non-ready state:** a full bounded query is scheduled.
+  External ticks never cancel an in-flight scan; completion records the snapshot revisions it
+  actually contains, so mutations that happened during key reads are detected next tick and
+  produce a patch or another refresh. Full rebuilds from external churn are limited to at most
+  one start per two server ticks per session; amount patches still run every tick. Local user
+  actions keep replacing the query immediately for familiar response.
+
+**Why server-tick push rather than per-frame packets.** I/O itself advances on the 20 Hz server
+tick. Coalescing all changes of a tick into one update gives bounded latency (at most a few
+frames in wall time; typically the same or next tick), avoids flooding 60+ redundant
+packets per second, and the client renders the new amount on its next frame. Work per patch is
+O(visible rows), at most 108 keyed lookups and no disk/key decoding. Heavy full scans remain
+asynchronous and bounded exactly as before.
+
+**Verification.** Full `build` passes **87 tests**: new revision tests cover amount-only,
+topology, compound and deletion transitions; pure sync-policy tests cover when patches are
+allowed and keyed in-place row updates. A live visual check after deployment is still required.
+
+## ADR-044 · I/O output conservation audit and hardening
+
+**Status:** Accepted and implemented (maintainer request to inspect the whole I/O path for
+loss/duplication while I/O runs; hard process interruption excluded, 2026-12).
+
+**Audit result.** Input is a single engine insert; extraction returns the exact unaccepted
+remainder and never mutates on simulation. Output follows simulate -> extract exact accepted
+count -> real target insert -> refund remainder, all on the server thread, and every committed
+engine change goes through one authoritative slot under backpressure/overflow checks. The
+normal and randomized conservation tests were already green. Two edge paths could still lose
+or duplicate items:
+
+1. **Refund refused after extraction.** If the engine write queue filled between extraction
+   and refund, `insert` returned BACKPRESSURE; the code only logged an error, losing the
+   undelivered remainder even though the target never accepted it.
+2. **Target throws after partial acceptance.** The old catch returned the pre-call remainder
+   unchanged, so units the target had already accepted inside the throwing call were refunded
+   as well, duplicating them; a malformed remainder could similarly misstate delivery.
+
+**Decision.** Keep the one-authority transfer order and add:
+
+- A service-level FIFO of pending refunds (`recordId`, exact canonical key, amount). A refused
+  or partial refund is queued rather than logged away; every server tick retries it before
+  output, and a pending refund pauses only new output (input, terminal and other records keep
+  working). The queue lives on `IoService`, not a block runtime, so breaking the port does not
+  discard already-extracted items. It cannot grow while output is paused. It is intentionally
+  volatile; hard process interruption is outside this guarantee.
+- Before extracting, snapshot the total count of the offered identity in the target's bounded
+  first 256 slots. On a target exception or malformed remainder, reconcile accepted units from
+  the target's readable after-state and refund only the truly undelivered amount. Simulation
+  exceptions cause no extraction; normal returns validate identity and count.
+
+**Limits.** A malicious/broken `IItemHandler` that both mutates and throws while making its
+slots unreadable cannot be reconciled locally; that case logs an error and treats the whole
+offer as delivered so it is never duplicated back into storage. Contract-compliant handlers
+and the tested mutate-then-throw/malformed-remainder cases conserve exactly. Clean shutdown
+stops the server thread; crash interruption, database corruption and external target code
+destroying items outside its handler return are excluded per maintainer scope.
+
+**Verification.** Full `build` passes **87 tests**, zero failures/errors/skips, including the
+existing 250-step randomized conservation test plus new adversarial target tests: partial
+acceptance followed by throw, malformed wrong-item remainder, and normal partial insertion.
+Each proves accepted target count plus returned remainder equals the offer. The refund-queue
+retry under a deliberately saturated engine queue is enforced by inspection and bounded-flow
+design rather than a separate fault-injection test.

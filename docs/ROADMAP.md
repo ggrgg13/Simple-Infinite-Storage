@@ -494,6 +494,13 @@ deletes the record. Automation-crafted copy bursts are covered in ENG-07.
 > Packager/Stock Ticker discovery accepts them before querying the item-handler capability.
 > The marker saves nothing and still shares the main record, engine and projection; live
 > Create Stock Ticker confirmation for Extenders after deployment is pending a client restart.
+>
+> **ADR-043/044 refinement:** the terminal now follows external I/O writers by revision-driven
+> push: amount-only keyed patches once per server tick for stable windows, and one bounded
+> coalesced full query for membership/amount-sort changes. I/O output refunds refused by engine
+> backpressure enter a service-level retry queue that pauses new output, and target exceptions
+> or malformed remainders are reconciled against target before/after counts. Live GUI
+> responsiveness with active I/O remains for the maintainer to confirm after deployment.
 
 > **Current amendment (ADR-028, UI/art/gate amended by ADR-029/ADR-030/ADR-031):** the gateway now has six independent faces, passive input
 > with no speed limit, and per-face visual output classification (two ghost rows plus an

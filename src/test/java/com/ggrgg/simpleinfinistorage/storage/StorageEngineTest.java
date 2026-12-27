@@ -308,8 +308,16 @@ class StorageEngineTest {
             CanonicalKey key = key("evict-me");
             assertEquals(500L, engine.insert(id, key, 500L).accepted());
             engine.flush(5000L);
-            engine.drainCallbacks();
-            assertEquals(1, engine.evictIdle(0L));
+            int evicted = 0;
+            long deadline = System.nanoTime() + 2_000_000_000L;
+            while (evicted == 0 && System.nanoTime() < deadline) {
+                engine.drainCallbacks();
+                evicted = engine.evictIdle(0L);
+                if (evicted == 0) {
+                    Thread.sleep(1L);
+                }
+            }
+            assertEquals(1, evicted, "commit completion may arrive just after flush returns");
             assertEquals(StorageEngine.State.LOADING, engine.stateOf(id));
             // Not loaded is distinct from empty; a fresh load restores the exact amount.
             awaitReady(engine, id);
@@ -342,6 +350,56 @@ class StorageEngineTest {
             awaitReady(restored, id);
             assertEquals(1_234_567_890_123L, awaitRead(restored, id, key).amount());
             assertTrue(restored.bindingsOf(id).join().contains(new BlockRef("minecraft:overworld", 4, 5, 6)));
+        }
+    }
+
+    @Test
+    void revisionsSeparateAmountChangesFromMembershipChanges() throws Exception {
+        try (StorageEngine engine = open("revisions", false)) {
+            RecordId id = RecordId.random();
+            assertTrue(engine.createRecord(id));
+            awaitReady(engine, id);
+            CanonicalKey iron = key("revision-iron");
+            CanonicalKey gold = key("revision-gold");
+            assertEquals(0L, engine.contentRevision(id));
+            assertEquals(0L, engine.topologyRevision(id));
+
+            assertTrue(engine.insert(id, iron, 10L).ok());
+            assertEquals(1L, engine.contentRevision(id));
+            assertEquals(1L, engine.topologyRevision(id));
+
+            assertTrue(engine.insert(id, iron, 5L).ok());
+            assertEquals(2L, engine.contentRevision(id));
+            assertEquals(1L, engine.topologyRevision(id), "topping up an existing type is not a topology change");
+
+            assertEquals(4L, engine.simulateInsert(id, gold, 4L).accepted());
+            assertEquals(4L, engine.extract(id, iron, 4L, true).amount());
+            assertEquals(2L, engine.contentRevision(id), "simulations must not emit change revisions");
+            assertEquals(1L, engine.topologyRevision(id));
+
+            assertTrue(engine.insert(id, gold, 3L).ok());
+            assertEquals(3L, engine.contentRevision(id));
+            assertEquals(2L, engine.topologyRevision(id));
+
+            CompoundResult changed = engine.executeCompound(id, List.of(
+                    new KeyDelta(iron, 2L), new KeyDelta(gold, -3L)), false);
+            assertTrue(changed.ok() && changed.applied());
+            assertEquals(4L, engine.contentRevision(id));
+            assertEquals(3L, engine.topologyRevision(id), "compound removal of the last gold is a topology change");
+
+            CompoundResult noChange = engine.executeCompound(id, List.of(
+                    new KeyDelta(iron, 2L), new KeyDelta(iron, -2L)), false);
+            assertTrue(noChange.ok());
+            assertEquals(4L, engine.contentRevision(id));
+            assertEquals(3L, engine.topologyRevision(id));
+
+            assertEquals(17L, engine.extract(id, iron, 100L, false).amount());
+            assertEquals(5L, engine.contentRevision(id));
+            assertEquals(4L, engine.topologyRevision(id), "removing the last iron type is a topology change");
+
+            assertTrue(engine.deleteKnownRecord(id));
+            assertEquals(6L, engine.contentRevision(id), "deletion advances both revisions without resetting");
+            assertEquals(5L, engine.topologyRevision(id));
         }
     }
 }

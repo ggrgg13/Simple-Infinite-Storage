@@ -62,8 +62,10 @@ public final class StorageService {
         this.io = new com.ggrgg.simpleinfinistorage.io.IoService(this);
         this.directItems = new com.ggrgg.simpleinfinistorage.automation.DirectInventoryProjection(this);
         this.tickers.add(new com.ggrgg.simpleinfinistorage.storage.StructureTicker());
-        this.tickers.add(this.terminal);
         this.tickers.add(this.io);
+        // Terminal push sync runs after I/O in the same server tick so end-of-tick changes are
+        // observed without an extra tick of latency.
+        this.tickers.add(this.terminal);
         this.tickers.add(this.directItems);
     }
 

@@ -58,6 +58,12 @@ import org.slf4j.LoggerFactory;
 public final class TerminalService implements StorageService.ServerTicker {
     private static final Logger LOGGER = LoggerFactory.getLogger("SimpleInfiniteStorage/Terminal");
     private static final int KEY_CHUNK = 128;
+    /**
+     * Minimum gap between external full queries for one session. Amount-only patches still run
+     * every server tick; this only rate-limits expensive membership/order rebuilds under
+     * continuous I/O churn or amount-sorted views.
+     */
+    private static final long EXTERNAL_REFRESH_INTERVAL_TICKS = 2L;
 
     private record NameRow(long keyId, long amount, String itemId, String displayName) {
     }
@@ -72,11 +78,15 @@ public final class TerminalService implements StorageService.ServerTicker {
         final int requestedFirstRow;
         final boolean scanAll;
         final List<StorageEngine.TypeView> views;
+        final long snapshotRevision;
+        final long snapshotTopology;
         final List<NameRow> matched = new ArrayList<>();
         int cursor;
+        boolean completed;
 
         QueryJob(Session session, int requestId, String search, int sort, boolean ascending, int requestedFirstRow,
-                 boolean scanAll, List<StorageEngine.TypeView> views) {
+                 boolean scanAll, List<StorageEngine.TypeView> views, long snapshotRevision,
+                 long snapshotTopology) {
             this.session = session;
             this.requestId = requestId;
             this.search = search;
@@ -86,6 +96,8 @@ public final class TerminalService implements StorageService.ServerTicker {
             this.requestedFirstRow = requestedFirstRow;
             this.scanAll = scanAll;
             this.views = views;
+            this.snapshotRevision = snapshotRevision;
+            this.snapshotTopology = snapshotTopology;
         }
     }
 
@@ -96,6 +108,9 @@ public final class TerminalService implements StorageService.ServerTicker {
         final String targetDimension;
         final RecordId recordId;
         long viewVersion;
+        long observedRevision;
+        long observedTopology;
+        long lastExternalRefreshTick = -1000L;
         String lastSearch = "";
         int lastSort = 0;
         boolean lastAscending = true;
@@ -120,6 +135,7 @@ public final class TerminalService implements StorageService.ServerTicker {
     private final StorageService service;
     private final MinecraftServer server;
     private final Map<UUID, Session> sessions = new HashMap<>();
+    private long serverTicks;
 
     public TerminalService(StorageService service) {
         this.service = service;
@@ -160,6 +176,8 @@ public final class TerminalService implements StorageService.ServerTicker {
         session.prefs = sessionPrefs;
         engine.retain(recordId);
         engine.loadRecord(recordId);
+        session.observedRevision = engine.contentRevision(recordId);
+        session.observedTopology = engine.topologyRevision(recordId);
         sessions.put(player.getUUID(), session);
         openMenuForSession(player, session, null);
         if (player.containerMenu == null || !(player.containerMenu instanceof TerminalMenu m)
@@ -408,6 +426,7 @@ public final class TerminalService implements StorageService.ServerTicker {
 
     @Override
     public void tick(StorageService ignored) {
+        serverTicks++;
         if (sessions.isEmpty()) {
             return;
         }
@@ -424,6 +443,82 @@ public final class TerminalService implements StorageService.ServerTicker {
                 session.query = null;
                 engineRelease(session.recordId);
             }
+        }
+        StorageEngine engine = service.engine();
+        if (engine == null || sessions.isEmpty()) {
+            return;
+        }
+        for (Session session : new ArrayList<>(sessions.values())) {
+            ServerPlayer player = server.getPlayerList().getPlayer(session.playerId);
+            if (player == null || player.hasDisconnected()
+                    || !(player.containerMenu instanceof TerminalMenu menu)
+                    || menu.sessionId() != session.sessionId) {
+                continue;
+            }
+            // One authoritative query at a time. Local user actions may still replace the job;
+            // external ticks never cancel an in-flight scan, so large records make progress.
+            if (session.query != null) {
+                continue;
+            }
+            long revision = engine.contentRevision(session.recordId);
+            long topology = engine.topologyRevision(session.recordId);
+            if (revision == session.observedRevision && topology == session.observedTopology) {
+                continue;
+            }
+            if (engine.stateOf(session.recordId) != StorageEngine.State.READY) {
+                // Explicit deletion or a persistence failure changes the revision; push the
+                // state page instead of leaving the client on an old READY window forever.
+                if (serverTicks - session.lastExternalRefreshTick >= EXTERNAL_REFRESH_INTERVAL_TICKS) {
+                    session.lastExternalRefreshTick = serverTicks;
+                    refresh(player, session);
+                }
+                continue;
+            }
+            if (canPatchAmounts(session.observedTopology, topology, session.lastSort,
+                    session.pendingRows.size())) {
+                sendAmountPatch(player, session, engine, revision);
+                session.viewVersion++;
+                continue;
+            }
+            if (serverTicks - session.lastExternalRefreshTick < EXTERNAL_REFRESH_INTERVAL_TICKS) {
+                continue;
+            }
+            session.lastExternalRefreshTick = serverTicks;
+            session.viewVersion++;
+            refresh(player, session);
+        }
+    }
+
+    /**
+     * Amount-only changes cannot alter search membership or name/item-id order. Sort by amount
+     * (ordinal 1) and any key add/remove need a full bounded query instead.
+     */
+    static boolean canPatchAmounts(long observedTopology, long currentTopology, int sort, int rowCount) {
+        return observedTopology == currentTopology && sort != 1 && rowCount > 0;
+    }
+
+    /**
+     * Pushes only changed amounts for the already displayed window. Key ids and positions are
+     * unchanged, so menu click routing and the pending page acknowledgement stay untouched.
+     */
+    private void sendAmountPatch(ServerPlayer player, Session session, StorageEngine engine, long revision) {
+        List<TerminalPayloads.AmountUpdate> updates = new ArrayList<>();
+        for (TerminalPayloads.Row row : session.pendingRows) {
+            StorageEngine.TypeView view = engine.typeView(session.recordId, row.keyId());
+            if (view == null || view.amount() <= 0L) {
+                // Defensive: a missing displayed key means membership changed despite equal
+                // revisions, so fall back to the normal full refresh next tick.
+                return;
+            }
+            if (view.amount() != row.amount()) {
+                updates.add(new TerminalPayloads.AmountUpdate(row.keyId(), view.amount()));
+            }
+        }
+        session.observedRevision = revision;
+        session.observedTopology = engine.topologyRevision(session.recordId);
+        if (!updates.isEmpty()) {
+            PacketDistributor.sendToPlayer(player,
+                    new TerminalPayloads.Amounts(session.sessionId, revision, List.copyOf(updates)));
         }
     }
 
@@ -474,20 +569,27 @@ public final class TerminalService implements StorageService.ServerTicker {
         }
         if (state != StorageEngine.State.READY) {
             session.query = null;
+            session.observedRevision = engine.contentRevision(session.recordId);
+            session.observedTopology = engine.topologyRevision(session.recordId);
             sendPage(player, session, requestId, state.ordinal(), 0, 0, List.of());
             return;
         }
         List<StorageEngine.TypeView> snapshot = engine.snapshotTypes(session.recordId);
+        long snapshotRevision = engine.contentRevision(session.recordId);
+        long snapshotTopology = engine.topologyRevision(session.recordId);
         com.ggrgg.simpleinfinistorage.search.SearchQuery searchQuery;
         try {
             searchQuery = com.ggrgg.simpleinfinistorage.search.SearchQuery.parse(search);
         } catch (IllegalArgumentException e) {
             session.query = null;
+            session.observedRevision = snapshotRevision;
+            session.observedTopology = snapshotTopology;
             sendPage(player, session, requestId, StorageEngine.State.READY.ordinal(), 0, 0, List.of());
             return;
         }
         boolean scanAll = !searchQuery.isEmpty() || sort == 0;
-        QueryJob job = new QueryJob(session, requestId, search, sort, ascending, firstRow, scanAll, snapshot);
+        QueryJob job = new QueryJob(session, requestId, search, sort, ascending, firstRow, scanAll, snapshot,
+                snapshotRevision, snapshotTopology);
         session.query = job;
         if (scanAll) {
             continueScan(player, job);
@@ -543,7 +645,7 @@ public final class TerminalService implements StorageService.ServerTicker {
         }
         if (error != null) {
             LOGGER.warn("terminal query key read failed: {}", error.toString());
-            sendPage(player, job.session, job.requestId, StorageEngine.State.UNAVAILABLE.ordinal(), 0, 0, List.of());
+            sendJobPage(player, job, StorageEngine.State.UNAVAILABLE.ordinal(), 0, 0, List.of());
             return;
         }
         for (int i = from; i < to; i++) {
@@ -595,8 +697,7 @@ public final class TerminalService implements StorageService.ServerTicker {
     private void fetchPageRows(ServerPlayer player, QueryJob job, List<StorageEngine.TypeView> pageViews,
                                int total, int actualFirst) {
         if (pageViews.isEmpty()) {
-            sendPage(player, job.session, job.requestId, StorageEngine.State.READY.ordinal(), total, actualFirst,
-                    List.of());
+            sendJobPage(player, job, StorageEngine.State.READY.ordinal(), total, actualFirst, List.of());
             return;
         }
         List<Long> ids = new ArrayList<>(pageViews.size());
@@ -609,8 +710,7 @@ public final class TerminalService implements StorageService.ServerTicker {
                         return;
                     }
                     if (error != null) {
-                        sendPage(player, job.session, job.requestId, StorageEngine.State.UNAVAILABLE.ordinal(), 0, 0,
-                                List.of());
+                        sendJobPage(player, job, StorageEngine.State.UNAVAILABLE.ordinal(), 0, 0, List.of());
                         return;
                     }
                     List<TerminalPayloads.Row> rows = new ArrayList<>(pageViews.size());
@@ -624,9 +724,25 @@ public final class TerminalService implements StorageService.ServerTicker {
                         }
                         rows.add(new TerminalPayloads.Row(view.keyId(), view.amount(), !stack.isEmpty(), stack));
                     }
-                    sendPage(player, job.session, job.requestId, StorageEngine.State.READY.ordinal(), total,
-                            actualFirst, rows);
+                    sendJobPage(player, job, StorageEngine.State.READY.ordinal(), total, actualFirst, rows);
                 }));
+    }
+
+    /**
+     * Publishes one query result and records the snapshot revisions it actually contains. Any
+     * external I/O performed while keys were being read therefore becomes a visible difference
+     * on the next tick instead of being silently swallowed by the completion.
+     */
+    private void sendJobPage(ServerPlayer player, QueryJob job, int state, int total, int firstRow,
+                             List<TerminalPayloads.Row> rows) {
+        if (job.session.query != job) {
+            return;
+        }
+        job.completed = true;
+        job.session.query = null;
+        job.session.observedRevision = job.snapshotRevision;
+        job.session.observedTopology = job.snapshotTopology;
+        sendPage(player, job.session, job.requestId, state, total, firstRow, rows);
     }
 
     private void sendPage(ServerPlayer player, Session session, int requestId, int state, int total, int firstRow,

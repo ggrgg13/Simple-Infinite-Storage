@@ -1,7 +1,9 @@
 package com.ggrgg.simpleinfinistorage.network;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import com.ggrgg.simpleinfinistorage.SimpleInfiniteStorage;
 import com.ggrgg.simpleinfinistorage.runtime.terminal.TerminalLayout;
@@ -66,6 +68,32 @@ public final class TerminalPayloads {
                         ItemStack.OPTIONAL_STREAM_CODEC.decode(buffer)));
     }
 
+    /**
+     * Applies keyed amount updates to an already displayed row list in place. Unknown key ids,
+     * negative amounts and missing rows are ignored; stacks, known flags and positions are kept.
+     */
+    public static void applyAmountUpdates(List<Row> rows, List<AmountUpdate> updates) {
+        if (rows.isEmpty() || updates.isEmpty()) {
+            return;
+        }
+        Map<Long, Long> amounts = new HashMap<>(updates.size() * 2);
+        for (AmountUpdate update : updates) {
+            if (update.amount() >= 0L) {
+                amounts.put(update.keyId(), update.amount());
+            }
+        }
+        if (amounts.isEmpty()) {
+            return;
+        }
+        for (int i = 0; i < rows.size(); i++) {
+            Row row = rows.get(i);
+            Long amount = amounts.get(row.keyId());
+            if (amount != null && amount != row.amount()) {
+                rows.set(i, new Row(row.keyId(), amount, row.known(), row.stack()));
+            }
+        }
+    }
+
     /** One bounded visible window. firstRow is the actual top row after server-side clamping. */
     public record Page(long sessionId, int requestId, long viewVersion, int firstRow, int totalMatched,
                       int state, List<Row> rows) implements CustomPacketPayload {
@@ -121,6 +149,55 @@ public final class TerminalPayloads {
                     buffer.writeVarInt(value.requestId());
                 },
                 buffer -> new PageAck(buffer.readLong(), buffer.readVarInt()));
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /** One visible row's updated authoritative amount. */
+    public record AmountUpdate(long keyId, long amount) {
+        public static final StreamCodec<RegistryFriendlyByteBuf, AmountUpdate> CODEC = StreamCodec.of(
+                (buffer, value) -> {
+                    buffer.writeLong(value.keyId());
+                    buffer.writeLong(value.amount());
+                },
+                buffer -> new AmountUpdate(buffer.readLong(), buffer.readLong()));
+    }
+
+    /**
+     * Server-driven amount-only patch for the window the client already displays. It is sent at
+     * most once per server tick after I/O or another external writer changes a record whose
+     * membership and name/id order are unchanged. No stack payload, request id, slot re-routing
+     * or acknowledgement is involved; the existing menu routing stays valid because every keyId
+     * and position is unchanged.
+     */
+    public record Amounts(long sessionId, long revision, List<AmountUpdate> updates)
+            implements CustomPacketPayload {
+        public static final Type<Amounts> TYPE = new Type<>(id("terminal_amounts"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, Amounts> CODEC = StreamCodec.of(
+                (buffer, value) -> {
+                    buffer.writeLong(value.sessionId());
+                    buffer.writeLong(value.revision());
+                    buffer.writeVarInt(value.updates().size());
+                    for (AmountUpdate update : value.updates()) {
+                        AmountUpdate.CODEC.encode(buffer, update);
+                    }
+                },
+                buffer -> {
+                    long sessionId = buffer.readLong();
+                    long revision = buffer.readLong();
+                    int count = buffer.readVarInt();
+                    if (count < 0 || count > MAX_WINDOW_ROWS) {
+                        throw new IllegalArgumentException("invalid terminal amount update count " + count);
+                    }
+                    List<AmountUpdate> updates = new ArrayList<>(count);
+                    for (int i = 0; i < count; i++) {
+                        updates.add(AmountUpdate.CODEC.decode(buffer));
+                    }
+                    return new Amounts(sessionId, revision, updates);
+                });
 
         @Override
         public Type<? extends CustomPacketPayload> type() {

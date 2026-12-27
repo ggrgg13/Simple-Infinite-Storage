@@ -67,7 +67,7 @@ commit generated output, dev runs, database files or a broken build. Do not push
 
 The storage engine, main block terminal/crafting, administration commands and copying recipe,
 I/O port with built-in selectors, and Extender structure logic are implemented. The JUnit and
-embedded-server integration suite is green (81 tests). The terminal now uses a compact
+embedded-server integration suite is green (87 tests). The terminal now uses a compact
 caption-free vanilla container UI with a real 3x3 crafting grid, screen-height-adaptive
 scrollable viewport (1–12 rows), row scrolling and per-block preferences (ADR-027); ghost
 crafting is removed. Shaped recipes are
@@ -151,6 +151,19 @@ Extenders; hoppers and Jade did not use that filter. The marker stores nothing a
 record or structure semantics: the Extender capability still resolves the unique loaded main
 through `StructureService` and shares its record, engine and projection. Existing placed
 Extenders acquire the marker when their block entity is created; no save migration is needed.
+ADR-043 adds revision-driven terminal sync. The engine keeps volatile per-record content and
+topology revisions; the terminal ticks after I/O and pushes an amount-only patch every server
+tick when only amounts changed in a name/id-sorted window. New/removed types, amount-sorted
+views or non-ready states use one in-flight bounded full query, coalesced to at most one
+external refresh start per two ticks. Amount patches send only changed 64-bit values for the
+visible key ids and never re-route slots or require an acknowledgement. SQLite schema and the
+one-authority rule are unchanged.
+ADR-044 hardens I/O output conservation. Refused refunds after extraction no longer disappear:
+they enter a service-level FIFO retried every tick, pausing new output while pending and
+surviving port removal. Target exceptions/malformed remainders are reconciled against a
+bounded target identity snapshot so only truly undelivered units are refunded/queued. A broken
+handler that mutates and hides its slots is logged and treated as accepting the offer to avoid
+duplication; hard process interruption remains outside the conservation scope.
 ADR-036 adds native optional crafting recipe transfer for the terminal in EMI and REI alongside
 JEI. All three viewers send only the session id and bounded recipe id to the unchanged server
 planner; JEI, EMI and REI are compileOnly APIs and are neither bundled nor required. EMI and

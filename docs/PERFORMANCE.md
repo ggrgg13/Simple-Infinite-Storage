@@ -108,6 +108,19 @@ rules are:
   adding a per-block inventory mirror. ADR-042's `ExtenderBlockEntity` is an empty, unticked
   marker with no serialized fields, record, engine or projection reference; it costs one
   ordinary loaded block-entity instance per Extender and no storage work.
+- **Revision-driven terminal sync (ADR-043).** Each server tick compares two O(1) volatile
+  counters per open terminal session. An amount-only name/item-id-sorted change sends one
+  compact packet with at most one 64-bit value per changed visible row (window <= 108 rows),
+  requiring only in-memory keyed directory lookups; there are no stack payloads, key decodes,
+  disk reads, menu rebuilds or per-frame network stream. Membership/amount-sort rebuilds use
+  the existing bounded asynchronous query, allow only one in flight per session and start at
+  most once per two server ticks; completion cannot spin because it never cancels itself.
+- **I/O output reconciliation and refunds (ADR-044).** For an offer after simulation, the
+  target identity count is snapshotted across the same bounded <= 256 target slots already
+  used by insertion; the extra slot reads are bounded per offer (<= 16 offers per output face
+  per tick). Reconciliation runs only on an exception or malformed return. A pending-refund
+  queue holds at most one remainder per port pass because output pauses while non-empty and is
+  drained before output each tick, so it cannot grow under continuous backpressure.
 - **Work is bounded even when speed is unlimited.** "Unlimited" removes the user-configured
   item-rate throttle. It does not remove two physical bounds: (a) a stack can only be delivered
   if the target accepts it, and (b) each tick has an internal work budget for candidate checks

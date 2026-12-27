@@ -21,6 +21,12 @@ public final class ClientPayloadHandlers {
         }
     }
 
+    public static void onAmounts(TerminalPayloads.Amounts payload) {
+        if (Minecraft.getInstance().screen instanceof TerminalScreen screen) {
+            screen.acceptAmounts(payload);
+        }
+    }
+
     public static void onIoNotice(IoPayloads.Notice payload) {
         if (Minecraft.getInstance().screen instanceof com.ggrgg.simpleinfinistorage.client.IoScreen screen) {
             screen.acceptNotice(payload);
